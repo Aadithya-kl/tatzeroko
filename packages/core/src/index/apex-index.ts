@@ -61,7 +61,7 @@ type FileEntry = {
  * double must not hide the real one.
  */
 const PLATFORM_NAMES = new Set(
-	"apexclass apexpages approval auth blob cache callable comparable connectapi continuation crypto database datetime date decimal encodingutil event eventbus exception flow http httprequest httpresponse httpcalloutmock id iterable iterator json label limits list logginglevel map matcher math messaging metadata network organization page pagereference pattern profile queueable queueablecontext queryexception quiddity request restcontext schedulable schema search security set site sobject sobjecttype string system test time timezone trigger triggeroperation type url user userinfo uuid version".split(
+	"apexclass apexpages approval assert auth blob boolean cache callable comparable connectapi continuation crypto database datetime date decimal dom double encodingutil event eventbus exception flow http httprequest httpresponse httpcalloutmock id integer iterable iterator json label limits list logginglevel long map matcher math messaging metadata network object organization page pagereference pattern process profile queueable queueablecontext queryexception quiddity reports request restcontext schedulable schema search security set site sobject sobjecttype string system test time timezone trigger triggeroperation type url user userinfo uuid version".split(
 		" ",
 	),
 );

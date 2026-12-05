@@ -100,6 +100,16 @@ const NOTHING: ReferenceResult = { references: [] };
 const ELEMENT_METHODS = new Set(["get", "remove", "next"]);
 /** Collection methods that return the collection's own type. */
 const SAME_METHODS = new Set(["clone", "deepclone"]);
+/** SOQL's aggregate functions, whose queries return `AggregateResult` rows. */
+const AGGREGATE_FUNCTIONS = new Set([
+	"avg",
+	"count",
+	"count_distinct",
+	"max",
+	"min",
+	"sum",
+]);
+
 /** Collection methods whose result does not depend on the element type. */
 const COLLECTION_RETURNS: Record<string, string> = {
 	size: "Integer",
@@ -656,7 +666,10 @@ export class FileResolver {
 		if (collection || name.endsWith("[]")) {
 			return { kind: "collection", group: collection ?? "list" };
 		}
-		const group = PRIMITIVE_GROUPS[name];
+		// Own properties only: an Apex type may be named `Constructor`.
+		const group = Object.hasOwn(PRIMITIVE_GROUPS, name)
+			? PRIMITIVE_GROUPS[name]
+			: undefined;
 		const found = this.index.resolveType(use.type, use.file);
 		if (found.length === 1) {
 			return { kind: "workspace", type: found[0] };
@@ -1105,22 +1118,56 @@ export class FileResolver {
 	}
 
 	/**
-	 * `List<Object>` for an inline query, read from the first `FROM` outside
-	 * parentheses; undefined without one, as in SOSL.
+	 * Type of an inline query: `List<Account>` for rows of the object after the
+	 * first `FROM` outside parentheses; `List<AggregateResult>` when the select
+	 * list calls an aggregate function or the query groups; `Integer` for
+	 * `SELECT COUNT() FROM …`. Undefined without a `FROM`, as in SOSL.
 	 */
 	private soql(open: number, close: number): Value | undefined {
 		let parenDepth = 0;
+		let from = -1;
+		let isAggregate = false;
 		for (let i = open + 1; i < close; i++) {
 			const tokenKind = this.kind(i);
 			if (tokenKind === LPAREN) {
 				parenDepth++;
 			} else if (tokenKind === RPAREN) {
 				parenDepth--;
-			} else if (parenDepth === 0 && this.word(i) === "from") {
-				return this.instance(`List<${this.raw(i + 1)}>`);
+			} else if (parenDepth > 0) {
+			} else if (from < 0 && this.word(i) === "from") {
+				from = i;
+			} else if (
+				from < 0 &&
+				AGGREGATE_FUNCTIONS.has(this.word(i)) &&
+				this.kind(i + 1) === LPAREN
+			) {
+				isAggregate = true;
+			} else if (
+				from >= 0 &&
+				this.word(i) === "group" &&
+				this.word(i + 1) === "by"
+			) {
+				isAggregate = true;
 			}
 		}
-		return undefined;
+		if (from < 0) {
+			return undefined;
+		}
+
+		// `SELECT COUNT() FROM …` is the number of rows.
+		const isRowCount =
+			this.word(open + 1) === "select" &&
+			this.word(open + 2) === "count" &&
+			this.kind(open + 3) === LPAREN &&
+			this.kind(open + 4) === RPAREN &&
+			from === open + 5;
+		if (isRowCount) {
+			return this.instance("Integer");
+		}
+		if (isAggregate) {
+			return this.instance("List<AggregateResult>");
+		}
+		return this.instance(`List<${this.raw(from + 1)}>`);
 	}
 
 	/** Types of this file whose declaration spans an offset, innermost first. */
@@ -1167,13 +1214,16 @@ export class FileResolver {
 	 *   followed by a name and then `=`, `;`, `:`, `,`, the `)` of a one
 	 *   variable header, or `{` after `when T name`.
 	 * - Header variables (`for (T x : xs)`, `catch (T e)`, `when T x`) wait in
-	 *   `headerVariable` and become the first slot of the next block.
+	 *   `headerVariable` and become the first slot of the next block. A body
+	 *   without braces ends at the first `;` after the header, at the header's
+	 *   depth, and the variable with it.
 	 * - A variable other than a header variable is not in scope in its own
 	 *   initializer.
 	 *
 	 * The innermost slot that holds a declaration wins; a header variable not
 	 * yet given a block is returned first. Failing those, a parameter of the
-	 * member, whose offset is then the member's.
+	 * member, whose offset is then the member's, unless the walk has left the
+	 * member: an initializer block after it sees no parameters.
 	 */
 	private variable(name: string, token: number): Variable | undefined {
 		const wanted = name.toLowerCase();
@@ -1205,8 +1255,25 @@ export class FileResolver {
 		const scopes: Array<Variable | undefined> = [undefined];
 		// `for (T x : xs)` and `catch (T e)` variables live in the next block.
 		let headerVariable: Variable | undefined;
+		// The header's `)` and the scope depth it is at; -1 for `when T x`.
+		let headerEnd = -1;
+		let headerDepth = 0;
 		for (let i = Math.max(0, scanStart); i < token; i++) {
 			const tokenKind = this.kind(i);
+			if (
+				tokenKind === SEMI &&
+				headerVariable &&
+				headerEnd >= 0 &&
+				i > headerEnd &&
+				scopes.length === headerDepth
+			) {
+				// `for (T x : xs) f(x);` ends here, and its variable with it.
+				headerVariable = undefined;
+			}
+			if (tokenKind === SEMI && scopes.length === 1) {
+				// Back in the type's body: a member without a body has ended.
+				parameters = [];
+			}
 			if (tokenKind === LBRACE && this.isInitializer(i)) {
 				// `new Set<T>{a, b}` opens no scope. Nothing is declared inside it.
 				if (this.pairs[i] > 0 && this.pairs[i] < token) {
@@ -1231,6 +1298,10 @@ export class FileResolver {
 				// An unbalanced `}` must not leave the walk without a scope.
 				if (scopes.length === 0) {
 					scopes.push(undefined);
+				}
+				// Back in the type's body: the member's body has closed.
+				if (scopes.length === 1) {
+					parameters = [];
 				}
 				continue;
 			}
@@ -1301,6 +1372,8 @@ export class FileResolver {
 				}
 				if (isInHeader) {
 					headerVariable = declaration;
+					headerEnd = previousKind === LPAREN ? this.pairs[i - 1] : -1;
+					headerDepth = scopes.length;
 				} else {
 					scopes[scopes.length - 1] = declaration;
 				}
@@ -1322,6 +1395,24 @@ export class FileResolver {
 			(candidate) => candidate.name.toLowerCase() === wanted,
 		);
 		return parameter && { type: parameter.type, offset: parameterOffset };
+	}
+
+	/**
+	 * Whether a `<` follows the type of a `new`, as in `new Map<…>` or
+	 * `new System.Map<…>`: the one place inside an argument where it opens
+	 * type arguments rather than compares.
+	 */
+	private isAfterNewType(lessThan: number): boolean {
+		let i = lessThan - 1;
+		while (this.kind(i) === Kind.Ident && this.kind(i - 1) === DOT) {
+			i -= 2;
+		}
+
+		return (
+			this.kind(i) === Kind.Ident &&
+			this.kind(i - 1) === Kind.Ident &&
+			this.word(i - 1) === "new"
+		);
 	}
 
 	/** Whether a brace holds the values of `new T<...>{}` or `new T[]{}`. */
@@ -1488,8 +1579,9 @@ export class FileResolver {
 				if (this.pairs[i] > 0) {
 					i = this.pairs[i];
 				}
-			} else if (tokenKind === LT) {
-				// Skip generics so `new Map<A, B>()` counts as one argument.
+			} else if (tokenKind === LT && this.isAfterNewType(i)) {
+				// Skip generics so `new Map<A, B>()` counts as one argument;
+				// elsewhere `a < b, c > d` is two comparisons.
 				const end = this.typeEnd(i - 1);
 				if (end > i) {
 					i = end - 1;
@@ -1671,7 +1763,10 @@ function collectionReturn(type: string, method: string): string | undefined {
 			return `Iterator<${element}>`;
 		}
 	}
-	return COLLECTION_RETURNS[method];
+	// Own properties only: `constructor` is no collection method.
+	return Object.hasOwn(COLLECTION_RETURNS, method)
+		? COLLECTION_RETURNS[method]
+		: undefined;
 }
 
 /**

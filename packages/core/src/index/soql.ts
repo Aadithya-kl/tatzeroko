@@ -99,6 +99,11 @@ export function soqlAt(text: string, offset: number): SoqlPlace | undefined {
 	const object = fromClause[1];
 	const alias = fromClause[2];
 	const objectOffset = fromClause.index + fromClause[0].indexOf(object, 4);
+	// The alias is the clause's last word, whatever whitespace precedes it.
+	const aliasOffset =
+		alias === undefined
+			? -1
+			: fromClause.index + fromClause[0].length - alias.length;
 
 	// The dotted name around the offset.
 	const isNameCharacter = (character: string | undefined) =>
@@ -142,8 +147,8 @@ export function soqlAt(text: string, offset: number): SoqlPlace | undefined {
 			: { kind: "relationship", parent, relationship: object };
 	}
 
-	// The object's alias, when one space separates them.
-	if (left > objectOffset && left <= objectOffset + object.length + 1) {
+	// The object's alias itself.
+	if (alias !== undefined && left === aliasOffset) {
 		return OTHER;
 	}
 	// Aliases of aggregates (`COUNT(Id) total`).
