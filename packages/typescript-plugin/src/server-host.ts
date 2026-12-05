@@ -24,7 +24,14 @@ export const createVirtualFileHost = (
 	virtualFiles: VirtualFiles,
 ): VirtualFileHost => {
 	const decoratedHosts = new WeakSet<ts.server.ServerHost>();
-	const watchersByPath = new Map<string, Set<ts.FileWatcherCallback>>();
+	/**
+	 * One entry per `watchFile` call, so that closing one watcher never closes
+	 * another, even for the same callback.
+	 */
+	const watchersByPath = new Map<
+		string,
+		Set<{ readonly callback: ts.FileWatcherCallback }>
+	>();
 
 	const watchVirtualFile = (
 		path: string,
@@ -32,12 +39,15 @@ export const createVirtualFileHost = (
 	): ts.FileWatcher => {
 		const watchers = watchersByPath.get(path) ?? new Set();
 		watchersByPath.set(path, watchers);
-		watchers.add(callback);
+		const watcher = { callback };
+		watchers.add(watcher);
 
 		return {
 			close: () => {
-				watchers.delete(callback);
-				if (watchers.size === 0) {
+				watchers.delete(watcher);
+				// A newer set may have replaced this one; only the current set's
+				// emptiness removes the path.
+				if (watchers.size === 0 && watchersByPath.get(path) === watchers) {
 					watchersByPath.delete(path);
 				}
 			},
@@ -90,7 +100,7 @@ export const createVirtualFileHost = (
 		decorateServerHost,
 
 		notifyWatchers: (path, kind) => {
-			for (const callback of watchersByPath.get(path) ?? []) {
+			for (const { callback } of [...(watchersByPath.get(path) ?? [])]) {
 				callback(path, kind);
 			}
 		},

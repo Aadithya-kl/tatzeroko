@@ -4,8 +4,18 @@ import { isVirtualMethod, type VirtualFiles } from "./virtual-files";
 /** Matches every virtual file, wherever its project is. */
 const VIRTUAL_FILE_PATTERN = "**/.tatzeroko-virtual/**";
 
-/** Any `jest.*` call, so that `jest.mock`, `jest.requireActual` and the like take module names. */
-const JEST_MODULE_CALL_PATTERN = /^jest\.\w+$/;
+/** Jest's functions whose first argument is a module name. */
+const JEST_MODULE_FUNCTIONS = new Set([
+	"jest.mock",
+	"jest.unmock",
+	"jest.doMock",
+	"jest.dontMock",
+	"jest.setMock",
+	"jest.requireActual",
+	"jest.requireMock",
+	"jest.createMockFromModule",
+	"jest.genMockFromModule",
+]);
 
 /**
  * Adjusts a project's language service to virtual declarations: definitions,
@@ -259,7 +269,7 @@ const findModuleSpecifierAt = (
 
 		return (
 			parent.expression.kind === typescript.SyntaxKind.ImportKeyword ||
-			JEST_MODULE_CALL_PATTERN.test(parent.expression.getText(sourceFile))
+			JEST_MODULE_FUNCTIONS.has(parent.expression.getText(sourceFile))
 		);
 	};
 

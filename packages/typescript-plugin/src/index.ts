@@ -50,7 +50,8 @@ function init({ typescript }: { typescript: typeof ts }) {
 		}
 		appliedConfigurationJson = configurationJson;
 
-		const { changedFiles, haveModulesChanged } = virtualFiles.replace(projects);
+		const { changedFiles, addedFiles, removedFiles, haveModulesChanged } =
+			virtualFiles.replace(projects);
 		for (const file of changedFiles) {
 			const scriptInfo = projectService?.getScriptInfo(file);
 			if (scriptInfo) {
@@ -64,6 +65,19 @@ function init({ typescript }: { typescript: typeof ts }) {
 			}
 		}
 
+		for (const file of addedFiles) {
+			virtualFileHost.notifyWatchers(
+				file,
+				typescript.FileWatcherEventKind.Created,
+			);
+		}
+		for (const file of removedFiles) {
+			virtualFileHost.notifyWatchers(
+				file,
+				typescript.FileWatcherEventKind.Deleted,
+			);
+		}
+
 		if (haveModulesChanged) {
 			projectService?.reloadProjects();
 		}
@@ -71,7 +85,9 @@ function init({ typescript }: { typescript: typeof ts }) {
 		// Editors check open files again only when tsserver says projects changed
 		// in the background, which neither reloadProjects() nor a reloaded file
 		// does: errors from before the declarations arrived would stay shown.
-		if (haveModulesChanged || changedFiles.length > 0) {
+		const haveFilesChanged =
+			changedFiles.length + addedFiles.length + removedFiles.length > 0;
+		if (haveModulesChanged || haveFilesChanged) {
 			notifyEditor(projectService);
 		}
 	};

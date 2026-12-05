@@ -24,6 +24,10 @@ type NamedDeclaration = {
 type DeclarationChanges = {
 	/** Virtual files that existed before and now have other content. */
 	readonly changedFiles: ReadonlyArray<string>;
+	/** Virtual files that exist now and did not before. */
+	readonly addedFiles: ReadonlyArray<string>;
+	/** Virtual files that existed before and do not now. */
+	readonly removedFiles: ReadonlyArray<string>;
 	/** Whether any project's module names changed, so imports resolve anew. */
 	readonly haveModulesChanged: boolean;
 };
@@ -99,6 +103,12 @@ export const createVirtualFiles = (): VirtualFiles => {
 		replace: (typings) => {
 			const nextFiles = collectVirtualFiles(typings);
 			const changedFiles = findChangedFiles(files, nextFiles);
+			const addedFiles = [...nextFiles.keys()].filter(
+				(path) => !files.has(path),
+			);
+			const removedFiles = [...files.keys()].filter(
+				(path) => !nextFiles.has(path),
+			);
 			const previousModules = moduleSignature(projects);
 
 			projects = toProjectModules(typings);
@@ -108,6 +118,8 @@ export const createVirtualFiles = (): VirtualFiles => {
 
 			return {
 				changedFiles,
+				addedFiles,
+				removedFiles,
 				haveModulesChanged: moduleSignature(projects) !== previousModules,
 			};
 		},
