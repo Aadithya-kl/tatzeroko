@@ -1,7 +1,7 @@
 /*
  * The package's public names. Core is private to this repository, so each
  * name is here because something outside the package uses it: the language
- * server, the TypeScript plugin's tests, or the scripts in experiments/.
+ * server, the TypeScript plugin's tests, or the scripts in scripts/.
  * Core's own tests import any other name from the module that defines it.
  */
 

@@ -1,6 +1,6 @@
 // Accuracy on pinned public projects, with limits that may only be tightened.
-// Needs nothing but git and npm; the external checker in experiments/oracle is separate.
-// node accuracy.mjs <folder for clones>
+// Needs nothing but git and npm.
+// node scripts/accuracy.mjs <folder for clones>
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";

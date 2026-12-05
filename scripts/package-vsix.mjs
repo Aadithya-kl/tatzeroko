@@ -69,7 +69,7 @@ const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 const writeJson = (file, value) =>
 	writeFileSync(file, `${JSON.stringify(value, null, "\t")}\n`);
 
-// A copy without git (experiments/release-compare) names its source itself.
+// A copy of the repository without git names its source itself.
 const inGit = existsSync(path.join(repo, ".git"));
 const revision = inGit
 	? run("git", ["rev-parse", "HEAD"], repo).trim()

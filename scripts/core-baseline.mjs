@@ -1,8 +1,8 @@
 // What core answers on fixed inputs, to compare two builds of it.
 //
-//   node experiments/core-baseline.mjs record <core dist/index.js> <out folder> [corpora folder]
-//   node experiments/core-baseline.mjs compare <out folder A> <out folder B>
-//   node experiments/core-baseline.mjs time <core dist/index.js> <runs> [corpora folder]
+//   node scripts/core-baseline.mjs record <core dist/index.js> <out folder> [corpora folder]
+//   node scripts/core-baseline.mjs compare <out folder A> <out folder B>
+//   node scripts/core-baseline.mjs time <core dist/index.js> <runs> [corpora folder]
 //
 // `record` writes one JSON-lines file per corpus: the scan, Apex facts, the
 // resolution of every Apex identifier, definitions and hovers at sampled

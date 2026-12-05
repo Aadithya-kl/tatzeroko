@@ -1,7 +1,7 @@
 /**
  * Return types of common platform members, written from the public Apex
  * reference. A missing entry means "unknown", never a wrong type, so overloads
- * with different results are left out. experiments/oracle checks the entries.
+ * with different results are left out. The archived oracle checked the entries.
  */
 const SIGNATURES: Record<string, string> = {
 	// Receivers are lower case; `system.` and `schema.` prefixes are removed.

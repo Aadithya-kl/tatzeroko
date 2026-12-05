@@ -1,6 +1,6 @@
 // biome-ignore-all lint/style/useNamingConvention: environment variable names
 // The check every launch of a test copy of VS Code goes through, in this
-// package's tests and in experiments/release-compare: it is refused unless it
+// package's tests: it is refused unless it
 // is the downloaded copy, with its own profile, extensions and home, and an
 // environment that names nothing of the user's own VS Code.
 import os from "node:os";

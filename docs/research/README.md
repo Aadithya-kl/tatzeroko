@@ -1,8 +1,8 @@
 # Concluded research
 
 Experiments from the v0.3.0 cycle whose questions are answered. Their code is no longer in the repository; each link
-below leads to it as it was on `main` at `7a4801f`, the commit that brought v0.3.0's functionality into `main`.
-Their findings are recorded where listed.
+below leads to it as it was on `main` at `7a4801f`, the commit that brought v0.3.0's functionality into `main`, or,
+for the last two rows, on `release/v0.3.0` at `1c35d90`. Their findings are recorded where listed.
 
 | Experiment | Question | Finding recorded in | Source |
 |---|---|---|---|
@@ -16,6 +16,8 @@ Their findings are recorded where listed.
 | Index memory (`memory.mjs`) | What does the Apex index retain, by part? | the commit "perf: keep a third less memory for facts and server" | [experiments/memory.mjs](https://github.com/tatzeroko/tatzeroko/tree/7a4801f09cfe02f30b4b9f7b6c25b79e44d624a8/experiments/memory.mjs) |
 | Publish cost (`publish-cost.mjs`) | Where does an Apex edit's time go on its way to TypeScript? | decision 2 | [experiments/publish-cost.mjs](https://github.com/tatzeroko/tatzeroko/tree/7a4801f09cfe02f30b4b9f7b6c25b79e44d624a8/experiments/publish-cost.mjs) |
 | Server benchmark (`server-bench.mjs`) | Startup and answers of the real server over LSP on a project | decision 2 | [experiments/server-bench.mjs](https://github.com/tatzeroko/tatzeroko/tree/7a4801f09cfe02f30b4b9f7b6c25b79e44d624a8/experiments/server-bench.mjs) |
+| Independent checkers (`oracle`) | Do core's types, definitions and references agree with an external checker and with execution? | [decision 4](../decisions/0004-resolution-and-references.md) | [experiments/oracle](https://github.com/tatzeroko/tatzeroko/tree/1c35d90ec72936e9b5e9cdd570de8f87e3584455/experiments/oracle) |
+| Release comparison (`release-compare`) | How do packaged builds compare in real VS Code on pinned projects? | [results](https://github.com/tatzeroko/tatzeroko/tree/1c35d90ec72936e9b5e9cdd570de8f87e3584455/experiments/release-compare/results) | [experiments/release-compare](https://github.com/tatzeroko/tatzeroko/tree/1c35d90ec72936e9b5e9cdd570de8f87e3584455/experiments/release-compare) |
 
-Still in `experiments/`, because they check releases: `accuracy.mjs` (accuracy floors in CI), `oracle/` (independent
-checkers) and `release-compare/` (packaged builds compared in real VS Code).
+Still in the repository, in `scripts/`, because they check changes and releases: `accuracy.mjs` (accuracy floors in
+CI) and `core-baseline.mjs` (core's answers compared between builds).

@@ -89,5 +89,6 @@ imports, and replaces hovers that fell back to `any`.
   Linux. `verify.yml`, by hand before a release: four systems, `default` on
   macOS and Windows, `coexistence`, `native` and accuracy. See
   [releasing](releasing.md).
-- Accuracy on public projects: `experiments/accuracy.mjs` (floors in CI) and
-  `experiments/oracle/` (independent checkers).
+- Accuracy on public projects: `scripts/accuracy.mjs` (floors in CI). The
+  independent checkers of `oracle/` are archived (see
+  [research](research/README.md)).

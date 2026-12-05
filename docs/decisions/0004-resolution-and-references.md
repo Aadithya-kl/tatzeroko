@@ -33,7 +33,7 @@ Not adopted. Resolving every access of NPSP takes about a second; an editor asks
 step is slow enough to pay for native builds. Rust was measured only for lexing (decision 1); NAPI-RS and
 a WASM build of our own were not. Reconsider for whole-workspace diagnostics on every keystroke.
 
-## Independent check (`experiments/oracle`)
+## Independent check (`experiments/oracle`, archived: see [research](../research/README.md))
 
 A checker (Glade 0.3.18, sandboxed, optional, behind a two-function adapter) reports the type of each probed
 receiver through a deliberately wrong declaration.
@@ -104,7 +104,7 @@ not judge, so overridable members rest mostly on unit tests.
 
 Types: NPSP 17,341 of 17,430 agree and 2 differ, both the checker's error; NebulaLogger 6,325 of 6,344 and none differ.
 
-## Execution as the judge (`experiments/oracle/runtime.mjs`)
+## Execution as the judge (`experiments/oracle/runtime.mjs`, archived)
 
 The checker cannot judge most polymorphic calls, and Salesforce's own server was no help: it returns the first
 overload, or a variable or class instead of a member. A traced test run can: Glade reports each executed statement and
