@@ -10,7 +10,7 @@ export function apiDeclaration(
 	// Only blanks and modifiers (`get`, `set`, `static`) between it and the name.
 	if (
 		decorator < 0 ||
-		!/^@api\s+(?:(?:get|set|static|async)\s+)*$/.test(
+		!/^@api\s+(?:(?:get|set|static|async)\s+)*(?:\*\s*)?$/.test(
 			script.slice(decorator, offset),
 		)
 	) {

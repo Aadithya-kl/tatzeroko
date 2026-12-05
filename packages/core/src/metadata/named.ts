@@ -108,28 +108,36 @@ function definitionsIn(path: string, text: string): Unplaced[] {
 	}
 
 	// A single-label file: point at its `<fullName>` when it has one.
-	const fullName = /<fullName>\s*([^<\s]+)\s*<\/fullName>/.exec(text);
+	const uncommented = blankXmlComments(text);
+	const fullName = /<fullName>\s*([^<\s]+)\s*<\/fullName>/.exec(uncommented);
 	return [
 		{
 			kind,
 			name,
 			offset: fullName ? fullName.index + fullName[0].indexOf(fullName[1]) : 0,
 			length: fullName ? fullName[1].length : 0,
-			...labelDetails(text),
+			...labelDetails(uncommented),
 		},
 	];
 }
 
 /**
+ * XML with its comments replaced by spaces, so that what is commented out is
+ * not read and offsets stay valid. An unclosed comment runs to the end.
+ */
+export const blankXmlComments = (xml: string): string =>
+	xml.replace(/<!--[\s\S]*?(?:-->|$)/g, (comment) =>
+		comment.replace(/[^\n]/g, " "),
+	);
+
+/**
  * The labels of a `CustomLabels` file, one per `<labels>` block with a
- * `<fullName>`. Comments are blanked to spaces first, so offsets stay valid;
- * details are read from the original text of the block.
+ * `<fullName>`. Comments are blanked to spaces first, so offsets stay valid
+ * and commented-out details are not read.
  */
 function labelsIn(text: string): Unplaced[] {
 	const labels: Unplaced[] = [];
-	const uncommented = text.replace(/<!--[\s\S]*?(?:-->|$)/g, (comment) =>
-		" ".repeat(comment.length),
-	);
+	const uncommented = blankXmlComments(text);
 
 	for (const block of uncommented.matchAll(
 		/<labels>([\s\S]*?)(?:<\/labels>|$)/g,
@@ -150,7 +158,7 @@ function labelsIn(text: string): Unplaced[] {
 			name: fullName[1],
 			offset: nameOffset,
 			length: fullName[1].length,
-			...labelDetails(text.slice(block.index, block.index + block[0].length)),
+			...labelDetails(block[0]),
 		});
 	}
 
@@ -365,7 +373,11 @@ export function labelUsesInApex(
 		) {
 			// `Label.get(namespace, name)`; an empty namespace means the default one.
 			const namespaceArgument = literal(i + 4);
-			const nameArgument = is(i + 5, ",") ? literal(i + 6) : undefined;
+			// The name must be the whole argument: `'Prefix' + suffix` is dynamic.
+			const nameArgument =
+				is(i + 5, ",") && (is(i + 7, ")") || is(i + 7, ","))
+					? literal(i + 6)
+					: undefined;
 			if (
 				namespaceArgument !== undefined &&
 				nameArgument !== undefined &&

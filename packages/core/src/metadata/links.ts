@@ -1,6 +1,6 @@
-import { lwcImports } from "../lwc/facts";
+import { blankComments, lwcImports } from "../lwc/facts";
 import type { LinkKind, LinkTarget } from "./link-target";
-import { namedModule, namedUsesInMarkup } from "./named";
+import { blankXmlComments, namedModule, namedUsesInMarkup } from "./named";
 
 /** A name in metadata, markup or a test, and what it stands for. */
 export type MetadataLink = {
@@ -40,15 +40,28 @@ export function metadataKind(path: string): string | undefined {
 		return undefined;
 	}
 
-	return READERS[kind] || kind === "fieldTranslation" ? kind : undefined;
+	// `README.md` is documentation; custom metadata records are `.md-meta.xml`.
+	if (kind === "md" && !path.endsWith("-meta.xml")) {
+		return undefined;
+	}
+
+	// An own property only: a file named `x.constructor-meta.xml` is no kind.
+	return Object.hasOwn(READERS, kind) || kind === "fieldTranslation"
+		? kind
+		: undefined;
 }
 
 /**
  * Links of a file. Text is not needed for kinds named by their path. Names
  * that are not plain API names (spaces, merge syntax, empty) are dropped.
  */
-export function metadataLinks(path: string, text: string): MetadataLink[] {
+export function metadataLinks(path: string, rawText: string): MetadataLink[] {
 	const kind = metadataKind(path);
+	// What is commented out is not a reference. Offsets stay valid.
+	const text =
+		kind === "jest" || kind === "auraScript"
+			? blankComments(rawText)
+			: blankXmlComments(rawText);
 	const links: MetadataLink[] = [];
 	const emit: Emit = (type, name, offset, certain) => {
 		// Build tokens such as %%%NAMESPACE%%% stand for the project's own prefix.
@@ -76,8 +89,8 @@ export function metadataLinks(path: string, text: string): MetadataLink[] {
 		return links;
 	}
 
-	if (kind) {
-		READERS[kind]?.(text, path, emit);
+	if (kind && Object.hasOwn(READERS, kind)) {
+		READERS[kind](text, path, emit);
 	}
 	if (kind && kind !== "jest") {
 		for (const use of namedUsesInMarkup(text)) {
@@ -103,6 +116,10 @@ export const isNamedByPath = (path: string) =>
  * to be its last segment only.
  */
 function writtenLength(text: string, offset: number, name: string): number {
+	// Named by its path: nothing in the text to point at.
+	if (text === "") {
+		return 0;
+	}
 	const colonForm = name.replace("/", ":");
 	for (const form of [name, colonForm]) {
 		if (text.startsWith(form, offset)) {
@@ -288,11 +305,26 @@ const fieldsOf =
 		}
 	};
 
-/** `Account-Account Layout.layout` belongs to `Account`. */
-const layoutObject = (path: string) =>
-	decodeURIComponent(
-		/\/([^/]+)\.layout(?:-meta\.xml)?$/.exec(path)?.[1] ?? "",
-	).split("-")[0] || undefined;
+/**
+ * `Account-Account Layout.layout` belongs to `Account`. Undefined for a name
+ * without the dash or with malformed escapes, whose object is not known.
+ */
+const layoutObject = (path: string): string | undefined => {
+	const encodedName = /\/([^/]+)\.layout(?:-meta\.xml)?$/.exec(path)?.[1];
+	if (encodedName === undefined) {
+		return undefined;
+	}
+
+	let name: string;
+	try {
+		name = decodeURIComponent(encodedName);
+	} catch {
+		// A stray `%` in the file name: not an escape Salesforce wrote.
+		return undefined;
+	}
+	const dash = name.indexOf("-");
+	return dash > 0 ? name.slice(0, dash) : undefined;
+};
 
 /** `Account.Call.quickAction` belongs to `Account`; global actions to none. */
 const actionObject = (path: string) => {
@@ -446,7 +478,9 @@ const jest: Reader = (text, _path, emit) => {
 		module,
 		offset,
 	}));
-	for (const match of text.matchAll(/jest\.\w+\(\s*(["'])([^"'\n]+)\1/g)) {
+	for (const match of text.matchAll(
+		/jest\.(?:mock|unmock|doMock|dontMock|setMock|requireActual|requireMock|createMockFromModule|genMockFromModule)\(\s*(["'])([^"'\n]+)\1/g,
+	)) {
 		modules.push({
 			module: match[2],
 			offset: match.index + match[0].length - 1 - match[2].length,
@@ -463,7 +497,9 @@ const jest: Reader = (text, _path, emit) => {
 				true,
 			);
 		}
-		const apex = /^@salesforce\/apex\/(?:\w+\.)?(\w+\.\w+)$/.exec(module);
+		// `ns.Class.method` names another namespace's class, which a method
+		// target cannot tell from the test's own: left out.
+		const apex = /^@salesforce\/apex\/(\w+\.\w+)$/.exec(module);
 		const schema = /^@salesforce\/schema\/(\w+\.\w+)$/.exec(module);
 		if (apex) {
 			emit("method", apex[1], offset + module.length - apex[1].length, true);

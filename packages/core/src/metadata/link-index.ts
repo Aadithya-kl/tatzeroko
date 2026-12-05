@@ -41,9 +41,10 @@ export class LinkIndex {
 	/** Indexes a metadata file, replacing what was known of it. */
 	update(path: string, text: string) {
 		const file = normalizePath(path);
+		// Read first: a file that cannot be read keeps its old links.
+		const links = metadataLinks(file, text);
 		this.remove(file);
 
-		const links = metadataLinks(file, text);
 		let id = this.fileIds.get(file);
 		if (id === undefined) {
 			id = this.files.push(file) - 1;

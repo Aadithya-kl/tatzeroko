@@ -36,16 +36,30 @@ export type LwcApi = {
 
 /**
  * Static and dynamic module imports of a script. Comments are blanked first, so
- * offsets stay valid; strings are left alone because module names are strings.
+ * offsets stay valid; strings are left alone because module names are strings,
+ * but an `import` that is itself inside a string is none. A dynamic import of
+ * anything but one string literal names no module that can be known.
  */
 export function lwcImports(text: string): LwcImport[] {
 	const code = blankComments(text);
+	// The same text with string contents blanked too, to tell code from text.
+	const codeOnly = blankComments(text, true);
 	const imports: LwcImport[] = [];
 	// `import x from 'm'`, `import 'm'`, `import('m')` and `export ... from 'm'`;
 	// group 1 is a default import's local name, group 3 the module.
 	const pattern =
 		/(?:^|[;}\s])(?:import\s+(?:([\w$]+)?[^'"`;()]*?\bfrom\s*)?|import\s*\(\s*|export\s+[^'"`;()]*?\bfrom\s*)(["'])([^"'\n]+)\2/g;
 	for (const match of code.matchAll(pattern)) {
+		const keyword = match.index + match[0].search(/import|export/);
+		if (codeOnly[keyword] !== code[keyword]) {
+			continue;
+		}
+		const end = match.index + match[0].length;
+		const isDynamic = /import\s*\(\s*["']/.test(match[0]);
+		if (isDynamic && !/^\s*\)/.test(code.slice(end))) {
+			continue;
+		}
+
 		const module = match[3];
 		const local = match[1];
 		imports.push({
@@ -288,9 +302,13 @@ function blankStrings(text: string): string {
 /**
  * Replaces comments with spaces, keeping offsets and line breaks. Strings and
  * regular expression literals are stepped over, so a `//` inside them is not
- * taken for a comment.
+ * taken for a comment; with `shouldBlankStrings`, the contents of strings are
+ * replaced too, their quotes kept.
  */
-function blankComments(text: string): string {
+export function blankComments(
+	text: string,
+	shouldBlankStrings = false,
+): string {
 	let blanked = "";
 	// Start of the text not yet copied into `blanked`.
 	let from = 0;
@@ -304,16 +322,21 @@ function blankComments(text: string): string {
 	while (i < text.length) {
 		const character = text[i];
 		if (character === '"' || character === "'" || character === "`") {
-			i++;
-			while (i < text.length && text[i] !== character) {
-				if (text[i] === "\\") {
-					i++;
-				} else if (text[i] === "\n" && character !== "`") {
+			// The closing quote, or the line break that ends an unclosed string.
+			let end = i + 1;
+			while (end < text.length && text[end] !== character) {
+				if (text[end] === "\\") {
+					end++;
+				} else if (text[end] === "\n" && character !== "`") {
 					break;
 				}
-				i++;
+				end++;
 			}
-			i++;
+			if (shouldBlankStrings) {
+				i++;
+				blank(Math.min(end, text.length));
+			}
+			i = end + 1;
 		} else if (character === "/" && text[i + 1] === "/") {
 			const end = text.indexOf("\n", i);
 			blank(end < 0 ? text.length : end);
