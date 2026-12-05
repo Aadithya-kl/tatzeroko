@@ -23,5 +23,12 @@ request is merged (step 3).
    `git tag extension-X.Y.Z && git push origin extension-X.Y.Z`. The extension carries the workspace's own server and
    plugin, so it does not wait for npm.
 
+npm and the Marketplace are reached by trusted publishing (GitHub OIDC), with no stored tokens: each npm package
+trusts `release.yml`, and the Marketplace publisher's trusted-publishing policy trusts `release.extensions.yml`.
+
+If the extension's tests pass but publishing fails, do not move the tag: run **Release extensions** by hand with
+`tested-run` (the failed run's id) and `tested-sha256` (the SHA-256 in its log). It publishes that run's tested VSIX,
+checked by SHA-256, without building or testing again.
+
 The extension package is private to Changesets (`ignore` in `.changeset/config.json`): its version comes from the tag.
 `@tatzeroko/core` is private and bundled into the language server, so it is never versioned or published.
