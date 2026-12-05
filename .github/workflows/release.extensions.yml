@@ -6,7 +6,13 @@ name: Release extensions
 # same file, checked by its SHA-256, is tested on three systems and then
 # published. Nothing is fetched from npm by version range.
 #
-# Run it by hand (workflow_dispatch) for a dry run: build and test only.
+# Run it by hand (workflow_dispatch) for a dry run: build and test only. Or,
+# with `tested-run`, to publish the file an earlier tag run built and tested
+# but failed to publish: a re-run would repeat that run's own workflow, as of
+# its tag. Nothing is built or tested again.
+#
+# The Marketplace is reached by trusted publishing: vsce exchanges the publish
+# job's GitHub OIDC token, under the publisher's policy for this workflow.
 
 on:
   push:
@@ -18,6 +24,14 @@ on:
         description: Extension version for the dry run (MAJOR.MINOR.PATCH)
         required: true
         default: 0.0.0
+      tested-run:
+        description: To publish instead, the id of a tag run whose tested VSIX was not published
+        required: false
+        default: ""
+      tested-sha256:
+        description: The SHA-256 that run built and tested, from its log
+        required: false
+        default: ""
 
 permissions: {}
 
@@ -28,7 +42,7 @@ concurrency:
 jobs:
   build:
     # Safety guard: only release from the canonical repository.
-    if: github.repository == 'tatzeroko/tatzeroko'
+    if: github.repository == 'tatzeroko/tatzeroko' && !inputs.tested-run
     name: Build VSIX
     runs-on: ubuntu-latest
     permissions:
@@ -115,11 +129,20 @@ jobs:
 
   publish:
     needs: [build, test]
-    if: github.event_name == 'push'
+    # A tag's run publishes what it built and tested; a dispatch with
+    # `tested-run` publishes what that earlier tag run built and tested.
+    if: >-
+      always() && github.repository == 'tatzeroko/tatzeroko' &&
+      ((github.event_name == 'push' && needs.test.result == 'success') ||
+      (github.event_name == 'workflow_dispatch' && inputs.tested-run != ''))
     name: Publish VSIX
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # The earlier run's artifact, for a dispatch with `tested-run`.
+      actions: read
+      # The OIDC token vsce exchanges for a Marketplace credential.
+      id-token: write
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v4
@@ -129,22 +152,66 @@ jobs:
           cache: pnpm
       # Only for the pinned vsce.
       - run: pnpm install --frozen-lockfile
+      - name: The earlier run, which must be this workflow's tested tag run
+        id: tested
+        if: inputs.tested-run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_RUN: ${{ inputs.tested-run }}
+          TESTED_SHA256: ${{ inputs.tested-sha256 }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [ "$GITHUB_REF" = refs/heads/main ] || fail "publish a tested run only from a dispatch on main"
+          [ -n "$TESTED_SHA256" ] || fail "tested-sha256 is required"
+          RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TESTED_RUN")
+          # This workflow, in this repository, run by the push of a release tag.
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.path == ".github/workflows/release.extensions.yml"
+            and .event == "push" and .head_repository.full_name == $repo
+            and (.head_branch | test("^extension-[0-9]+\\.[0-9]+\\.[0-9]+$"))' <<<"$RUN" >/dev/null \
+            || fail "run $TESTED_RUN is not a release tag run of this workflow"
+          # Its build and all three tests passed.
+          PASSED=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TESTED_RUN/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.name == "Build VSIX" or (.name | startswith("Test VSIX"))) | select(.conclusion == "success")] | length')
+          [ "$PASSED" = 4 ] || fail "the run's build and three tests did not all pass"
+          # The tag still names the revision that run built, and it is on main.
+          TAG=$(jq -r .head_branch <<<"$RUN")
+          REVISION=$(jq -r .head_sha <<<"$RUN")
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" = "$REVISION" ] \
+            || fail "$TAG no longer names $REVISION"
+          STATUS=$(gh api "repos/$GITHUB_REPOSITORY/compare/$REVISION...main" --jq .status)
+          [ "$STATUS" = ahead ] || [ "$STATUS" = identical ] || fail "$REVISION is not on main"
+          { echo "tag=$TAG"; echo "version=${TAG#extension-}"; echo "revision=$REVISION"; } >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           name: vsix
           path: vsix/
+          # From this run as before, or through the API from the earlier one.
+          run-id: ${{ inputs.tested-run || github.run_id }}
+          github-token: ${{ inputs.tested-run != '' && github.token || '' }}
+      - name: The earlier run's build record agrees
+        if: inputs.tested-run != ''
+        env:
+          VSIX: vsix/tatzeroko-vscode-${{ steps.tested.outputs.version }}.vsix
+          VERSION: ${{ steps.tested.outputs.version }}
+          REVISION: ${{ steps.tested.outputs.revision }}
+          TESTED_SHA256: ${{ inputs.tested-sha256 }}
+        run: |
+          # Written by the build next to the VSIX: its checksum, version and source.
+          [ "$(cut -d' ' -f1 "$VSIX.sha256")" = "$TESTED_SHA256" ] || { echo "::error::tested-sha256 differs from the build's"; exit 1; }
+          jq -e --arg v "$VERSION" --arg r "$REVISION" --arg s "$TESTED_SHA256" \
+            '.version == $v and .revision == $r and .dirty == false and .sha256 == $s' "$VSIX.json" >/dev/null \
+            || { echo "::error::the build record does not match the tag run"; exit 1; }
       - name: Publish the tested file to the Marketplace
         env:
-          VSCE_TOKEN: ${{ secrets.VSCE_TOKEN }}
-          VSIX: vsix/tatzeroko-vscode-${{ needs.build.outputs.version }}.vsix
-          EXPECTED: ${{ needs.build.outputs.sha256 }}
+          VSIX: vsix/tatzeroko-vscode-${{ steps.tested.outputs.version || needs.build.outputs.version }}.vsix
+          EXPECTED: ${{ inputs.tested-sha256 || needs.build.outputs.sha256 }}
         run: |
           echo "$EXPECTED  $VSIX" | sha256sum --check
-          packages/tatzeroko-vscode/node_modules/.bin/vsce publish --packagePath "$VSIX" -p "$VSCE_TOKEN"
+          packages/tatzeroko-vscode/node_modules/.bin/vsce publish --packagePath "$VSIX" --oidc
       - name: Attach it to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ steps.tested.outputs.tag || github.ref_name }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "$TAG" --notes "See packages/tatzeroko-vscode/CHANGELOG.md."
           gh release upload "$TAG" vsix/* --clobber
