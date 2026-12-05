@@ -50,6 +50,10 @@ export const decorateTypings = (
 
 			try {
 				const api = (await typeScriptExtension?.activate())?.getAPI(0);
+				// A newer set arrived while this one waited; it is configured instead.
+				if (state.projects !== typings.projects) {
+					return;
+				}
 				// VS Code repeats this whenever tsserver restarts.
 				api?.configurePlugin(PLUGIN_NAME, typings);
 			} catch (error) {

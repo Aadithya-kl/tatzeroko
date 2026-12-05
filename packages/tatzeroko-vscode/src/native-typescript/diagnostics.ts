@@ -1,3 +1,4 @@
+import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { ProjectTypings } from "../typings";
 import { isDeclaredModuleAt, type LspRange } from "./modules";
@@ -16,16 +17,23 @@ type DiagnosticReport = { readonly items?: ReadonlyArray<Diagnostic> };
 /** "Cannot find module" in its variants. */
 const UNRESOLVED_MODULE_CODES = new Set([2307, 2792, 7016]);
 
-/** `DiagnosticSeverity.Error` and `Warning` in the protocol. */
+/** The protocol's `DiagnosticSeverity`, by the name the server reports. */
+const SEVERITY_BY_NAME: Readonly<Record<string, number>> = {
+	error: 1,
+	warning: 2,
+	information: 3,
+	hint: 4,
+};
 const ERROR_SEVERITY = 1;
-const WARNING_SEVERITY = 2;
 
 /**
  * Corrects TypeScript 7's diagnostics for a document. TypeScript 7 sees the
  * modules Tatzeroko declares as unresolved, so in open documents their import
- * errors go. When the server answers, type errors that it does not confirm go
- * and those it finds with Tatzeroko's types are added; warnings and other
- * errors are kept. An unchanged report is returned as the same object.
+ * errors go. When the server answers for the same version of the document,
+ * the diagnostics it finds with Tatzeroko's types that TypeScript 7 did not
+ * report are added. TypeScript 7's own diagnostics are otherwise kept: a
+ * missing type can hide an error, but cannot make one appear. An unchanged
+ * report is returned as the same object.
  */
 export const correctDiagnostics = async (
 	client: LanguageClient,
@@ -39,14 +47,20 @@ export const correctDiagnostics = async (
 		return result;
 	}
 
+	const versionBefore = documentVersion(uri);
+	const typedItems = await requestTypedDiagnostics(client, uri);
+	// The document moved on meanwhile: the two reports may not describe the
+	// same text, so nothing is added.
+	const isSameVersion =
+		versionBefore !== undefined && documentVersion(uri) === versionBefore;
+
 	const reportedItems = report.items;
 	const remainingItems = reportedItems.filter(
 		(item) => !isDeclaredModuleError(uri, item, projects),
 	);
-	const items = reconcileWithTypes(
-		remainingItems,
-		await requestTypedDiagnostics(client, uri),
-	);
+	const items = isSameVersion
+		? [...remainingItems, ...missingItems(remainingItems, typedItems)]
+		: remainingItems;
 
 	const isUnchanged =
 		items.length === reportedItems.length &&
@@ -64,6 +78,12 @@ const isDeclaredModuleError = (
 	UNRESOLVED_MODULE_CODES.has(Number(code)) &&
 	isDeclaredModuleAt(uri, range, projects);
 
+/** The open document's version, or undefined when it is not open. */
+export const documentVersion = (uri: string): number | undefined =>
+	vscode.workspace.textDocuments.find(
+		(document) => document.uri.toString() === uri,
+	)?.version;
+
 /**
  * The server's diagnostics for the document, made with Tatzeroko's types; null
  * when it cannot answer, for example while it starts.
@@ -79,53 +99,28 @@ const requestTypedDiagnostics = async (
 	}
 };
 
-/**
- * TypeScript's own report, corrected by one made with Tatzeroko's types. Errors
- * both agree on stay as they are, with TypeScript's own details.
- */
-const reconcileWithTypes = (
-	items: ReadonlyArray<Diagnostic>,
+/** Diagnostics made with Tatzeroko's types that TypeScript did not report. */
+const missingItems = (
+	reportedItems: ReadonlyArray<Diagnostic>,
 	typedItems: ReadonlyArray<Diagnostic> | null,
-): ReadonlyArray<Diagnostic> => {
+): Diagnostic[] => {
 	if (!typedItems) {
-		return items;
+		return [];
 	}
 
-	const expectedKeys = new Set(typedItems.map(diagnosticKey));
-	const reportedKeys = new Set(items.map(diagnosticKey));
+	const reportedKeys = new Set(reportedItems.map(diagnosticKey));
 
-	const keptItems = items.filter(
-		(item) =>
-			item.severity !== ERROR_SEVERITY ||
-			!isSemantic(item.code) ||
-			expectedKeys.has(diagnosticKey(item)),
-	);
-	const addedItems = typedItems
-		.filter(
-			(item) => isSemantic(item.code) && !reportedKeys.has(diagnosticKey(item)),
-		)
+	return typedItems
+		.filter((item) => !reportedKeys.has(diagnosticKey(item)))
 		.map(({ code, message, range, severity }) => ({
 			code,
 			message,
 			range,
-			severity:
-				String(severity) === "warning" ? WARNING_SEVERITY : ERROR_SEVERITY,
+			severity: SEVERITY_BY_NAME[String(severity)] ?? ERROR_SEVERITY,
 			source: "ts",
 		}));
-
-	return [...keptItems, ...addedItems];
 };
 
-const diagnosticKey = ({ code, range: { start } }: Diagnostic): string =>
-	`${code}:${start.line}:${start.character}`;
-
-/** Errors that depend on types, which only a program with Tatzeroko's types can judge. */
-const isSemantic = (code: unknown): boolean => {
-	const numericCode = Number(code);
-
-	return (
-		(numericCode >= 2000 && numericCode < 3000) ||
-		(numericCode >= 7000 && numericCode < 7100) ||
-		numericCode >= 18000
-	);
-};
+/** The same error at the same range, whatever its message's wording. */
+const diagnosticKey = ({ code, range: { start, end } }: Diagnostic): string =>
+	`${code}:${start.line}:${start.character}:${end.line}:${end.character}`;

@@ -51,10 +51,27 @@ export async function activate(context: vscode.ExtensionContext) {
 		describeTypeScriptMode(nativeTypeScript),
 	);
 
-	client.start();
+	try {
+		await client.start();
+	} catch (error) {
+		// The editor and its TypeScript work without the server; say why
+		// Tatzeroko's answers are missing rather than fail silently.
+		output.appendLine(`[tatzeroko] language server failed to start: ${error}`);
+		void vscode.window.showErrorMessage(
+			"Tatzeroko's language server failed to start. See the Tatzeroko output for details.",
+		);
+	}
 }
 
-export function deactivate() {
-	client?.stop();
-	output?.dispose();
+/** Stops the server, and waits for it, so that VS Code does not kill it mid-shutdown. */
+export async function deactivate(): Promise<void> {
+	try {
+		// Rejects when the client never started; there is nothing to stop then.
+		await client?.stop();
+	} catch {
+		// Nothing left to release.
+	} finally {
+		client = undefined;
+		output?.dispose();
+	}
 }

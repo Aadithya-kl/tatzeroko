@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { TypingsState } from "../typings";
-import { correctDiagnostics } from "./diagnostics";
+import { correctDiagnostics, documentVersion } from "./diagnostics";
 import { completeModuleNames } from "./modules";
 
 /** The part of the TypeScript 7 extension API used here. It is a preview. */
@@ -28,6 +28,13 @@ type ScriptAnswer = {
 
 const NATIVE_EXTENSION_ID = "TypeScriptTeam.native-preview";
 
+/**
+ * Longest wait for TypeScript 7's extension to activate. Tatzeroko's own
+ * activation waits for it, so one that never activates must not hold up the
+ * language server.
+ */
+const ACTIVATION_TIMEOUT_MS = 10000;
+
 /** Matches a hover that fell back to `any`. */
 const ANY_TYPE_PATTERN = /\bany\b/;
 
@@ -53,7 +60,8 @@ export const findNativeTypeScriptPath = (): string | undefined => {
 
 /**
  * The API when TypeScript 7 runs and lets its answers be changed; undefined
- * otherwise, including when its extension fails to activate.
+ * otherwise, including when its extension fails to activate or does not
+ * within {@link ACTIVATION_TIMEOUT_MS}.
  */
 export const activateNativeTypeScript = async (): Promise<
 	NativeTypeScriptApi | undefined
@@ -62,16 +70,24 @@ export const activateNativeTypeScript = async (): Promise<
 		return undefined;
 	}
 
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<undefined>((resolve) => {
+		timer = setTimeout(() => resolve(undefined), ACTIVATION_TIMEOUT_MS);
+	});
+
 	try {
-		const api = (await vscode.extensions
+		const activation = vscode.extensions
 			.getExtension(NATIVE_EXTENSION_ID)
-			?.activate()) as Partial<NativeTypeScriptApi> | undefined;
+			?.activate() as Promise<Partial<NativeTypeScriptApi>> | undefined;
+		const api = await Promise.race([activation, timeout]);
 
 		return typeof api?.registerLspMiddleware === "function"
 			? (api as NativeTypeScriptApi)
 			: undefined;
 	} catch {
 		return undefined;
+	} finally {
+		clearTimeout(timer);
 	}
 };
 
@@ -135,16 +151,30 @@ export const decorateNativeTypeScript = (
 	);
 };
 
-/** The server's answer; null when it cannot answer, for example while it starts. */
+/**
+ * The server's answer; null when it cannot answer, for example while it
+ * starts, or when the document changed while it answered, as its positions
+ * may then belong to other text.
+ */
 const requestScriptAnswer = async (
 	client: LanguageClient,
 	params: unknown,
 ): Promise<ScriptAnswer> => {
+	const uri = (params as { textDocument?: { uri?: string } } | null)
+		?.textDocument?.uri;
+	const versionBefore = uri === undefined ? undefined : documentVersion(uri);
+
+	let answer: ScriptAnswer;
 	try {
-		return await client.sendRequest<ScriptAnswer>("tatzeroko/script", params);
+		answer = await client.sendRequest<ScriptAnswer>("tatzeroko/script", params);
 	} catch {
 		return null;
 	}
+
+	if (uri !== undefined && documentVersion(uri) !== versionBefore) {
+		return null;
+	}
+	return answer;
 };
 
 /**
