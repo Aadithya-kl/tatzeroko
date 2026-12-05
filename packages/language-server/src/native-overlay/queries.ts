@@ -2,8 +2,13 @@ import { runQuery } from "./scheduler";
 import { resolveOriginalDefinition } from "./source-map";
 import type { OverlayContext, OverlayDiagnostic, OverlayHover } from "./types";
 
-/** `DiagnosticCategory.Warning` in TypeScript; other categories are errors. */
-const WARNING_CATEGORY = 0;
+/** TypeScript's `DiagnosticCategory`, by value. */
+const SEVERITY_BY_CATEGORY: ReadonlyArray<OverlayDiagnostic["severity"]> = [
+	"warning",
+	"error",
+	"hint",
+	"information",
+];
 
 export const queryDiagnostics = (
 	context: OverlayContext,
@@ -19,8 +24,9 @@ export const queryDiagnostics = (
 				start: diagnostic.pos,
 				end: diagnostic.end,
 				message: diagnostic.text,
-				severity:
-					diagnostic.category === WARNING_CATEGORY ? "warning" : "error",
+				// An unknown category is reported as an error, as TypeScript's own
+				// language server does.
+				severity: SEVERITY_BY_CATEGORY[diagnostic.category] ?? "error",
 			}),
 		);
 	});

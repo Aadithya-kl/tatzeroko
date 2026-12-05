@@ -17,13 +17,17 @@ const READ_CONCURRENCY = 32;
 /** Paths that end in an extension are taken to be files, not folders. */
 const FILE_EXTENSION_PATTERN = /\.\w+$/;
 
+/** Read errors that mean there is no file at the path. */
+const NOT_A_FILE_CODES = new Set(["ENOENT", "ENOTDIR", "EISDIR"]);
+
 type ReadText = (file: string) => Promise<string | undefined>;
 
 /**
- * Unsaved editor text of a file, or else its text on disk. Any read failure,
- * including a missing file or a folder, counts as no text.
+ * Unsaved editor text of a file, or else its text on disk. Undefined when no
+ * file exists at the path; other read failures, such as a missing permission,
+ * are thrown, so that they are not taken for a deletion.
  */
-export const readText = async (
+const readExistingText = async (
 	state: WorkspaceState,
 	file: string,
 ): Promise<string | undefined> => {
@@ -32,8 +36,26 @@ export const readText = async (
 		return openText;
 	}
 
-	return fs.readFile(file, "utf8").catch(() => undefined);
+	try {
+		return await fs.readFile(file, "utf8");
+	} catch (error) {
+		if (NOT_A_FILE_CODES.has((error as NodeJS.ErrnoException).code ?? "")) {
+			return undefined;
+		}
+		throw error;
+	}
 };
+
+/**
+ * Text for answering a question or loading a scan, as `readExistingText`
+ * gives it. Any failure counts as no text: an unreadable file then gives no
+ * answer, or is left out of a fresh scan.
+ */
+export const readText = (
+	state: WorkspaceState,
+	file: string,
+): Promise<string | undefined> =>
+	readExistingText(state, file).catch(() => undefined);
 
 /**
  * Replaces the semantic workspace with a fresh scan, reporting indexing state
@@ -144,7 +166,9 @@ export const knownFilesBelow = (
 
 /**
  * Re-reads a file, or every known file below a folder, into the current
- * workspace, removing what no longer exists. Must run inside the task queue.
+ * workspace, removing what no longer exists. A file that exists but cannot be
+ * read keeps what was indexed for it, and the failure is thrown for the queue
+ * to log. Must run inside the task queue.
  */
 export const refresh = async (
 	context: WorkspaceContext,
@@ -156,7 +180,7 @@ export const refresh = async (
 		await refresh(context, knownFile);
 	}
 
-	const text = await readText(state, file);
+	const text = await readExistingText(state, file);
 	if (text === undefined) {
 		state.workspace.remove(file);
 	} else {

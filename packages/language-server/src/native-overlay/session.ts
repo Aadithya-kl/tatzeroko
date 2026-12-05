@@ -17,6 +17,10 @@ import { createVirtualFileSystem } from "./virtual-fs";
  * Only one session is kept up to date: when declarations change or a new
  * session starts, the others are closed rather than invalidated, as they are
  * cheap to start again.
+ *
+ * Undefined when the sessions are closed while it runs, after a timeout, new
+ * modules or disposal, so that no answer comes from a session that no longer
+ * counts and no session is kept that was started for one.
  */
 export const getProject = async (
 	context: OverlayContext,
@@ -24,12 +28,17 @@ export const getProject = async (
 	typings: ProjectTypings,
 ): Promise<NativeProject | undefined> => {
 	const { state } = context;
+	const generation = state.generation;
 
 	let api = state.sessions.get(configFile);
 	const isNewSession = api === undefined;
 	if (!api) {
 		api = await startSession(context, configFile, typings);
 		if (!api) {
+			return undefined;
+		}
+		if (state.generation !== generation) {
+			closeSession(api);
 			return undefined;
 		}
 		state.sessions.set(configFile, api);
@@ -40,14 +49,22 @@ export const getProject = async (
 		closeOtherSessions(state, configFile);
 	}
 
+	// Taken before the await: changes that arrive during it belong to the next
+	// snapshot. A failure closes every session and marks them stale, so the
+	// next snapshot starts from scratch and nothing taken here is lost.
+	const changedFiles = [...state.changedFiles];
+	state.changedFiles.clear();
+	state.isStale = false;
+
 	const snapshot = await api.updateSnapshot({
 		...(isNewSession ? { openProjects: [configFile] } : {}),
 		fileChanges: shouldInvalidateAll
 			? { invalidateAll: true }
-			: { changed: [...state.changedFiles] },
+			: { changed: changedFiles },
 	});
-	state.isStale = false;
-	state.changedFiles.clear();
+	if (state.generation !== generation) {
+		return undefined;
+	}
 
 	return snapshot.getProject(configFile);
 };
@@ -80,18 +97,27 @@ const startSession = async (
 		return undefined;
 	}
 
-	// The overlay does not exist yet, so this parses the user's config as it is
-	// on disk, with paths resolved the way TypeScript resolves them.
-	const { options: parsedOptions } = await api.parseConfigFile(configFile);
+	try {
+		// The overlay does not exist yet, so this parses the user's config as it
+		// is on disk, with paths resolved the way TypeScript resolves them.
+		const { options: parsedOptions } = await api.parseConfigFile(configFile);
 
-	const userConfig = parseJsonc(readFileSync(configFile, "utf8"));
-	if (!userConfig) {
-		await api.close();
-		return undefined;
+		const userConfig = parseJsonc(readFileSync(configFile, "utf8"));
+		if (!userConfig) {
+			closeSession(api);
+			return undefined;
+		}
+
+		configOverlay = createConfigOverlay(
+			userConfig,
+			typings,
+			parsedOptions.paths,
+		);
+		return api;
+	} catch (error) {
+		closeSession(api);
+		throw error;
 	}
-
-	configOverlay = createConfigOverlay(userConfig, typings, parsedOptions.paths);
-	return api;
 };
 
 const closeSession = (api: NativeApi) => {
@@ -108,11 +134,15 @@ const closeOtherSessions = (state: OverlayState, configFile: string) => {
 	}
 };
 
-/** Closes every session. The next query starts afresh. */
+/**
+ * Closes every session. The next query starts afresh, and work still running
+ * against a closed session finds the generation changed.
+ */
 export const closeAllSessions = (state: OverlayState): void => {
 	for (const api of state.sessions.values()) {
 		closeSession(api);
 	}
 	state.sessions.clear();
 	state.isStale = true;
+	state.generation++;
 };

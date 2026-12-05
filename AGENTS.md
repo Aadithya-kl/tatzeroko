@@ -72,8 +72,6 @@ It still contains known debt. Do not copy these as approved patterns:
 - regular-expression parsing of generated declarations
   (`workspace/queries.ts`);
 - `.catch(() => undefined)` around file reads, which hides unexpected errors;
-- `changedFiles` cleared after an `await` in `native-overlay/session.ts`, which
-  can lose a change;
 - linear scans over virtual files (`native-overlay/source-map.ts`,
   `virtual-fs.ts`).
 

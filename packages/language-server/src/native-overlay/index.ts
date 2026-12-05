@@ -1,4 +1,8 @@
-import { expandTypings, normalizePath } from "@tatzeroko/core";
+import {
+	expandTypings,
+	normalizePath,
+	type ProjectTypings,
+} from "@tatzeroko/core";
 import { queryDiagnostics, queryHover } from "./queries";
 import { closeAllSessions } from "./session";
 import type {
@@ -28,6 +32,7 @@ export const createNativeOverlay = (
 			sessions: new Map(),
 			changedFiles: new Set(),
 			isStale: true,
+			generation: 0,
 			queue: Promise.resolve(),
 			consecutiveFailures: 0,
 			isDisposed: false,
@@ -37,6 +42,9 @@ export const createNativeOverlay = (
 
 	return {
 		setTypings: (projects) => {
+			const haveModulesChanged =
+				modulesKey(projects) !== modulesKey(state.projects);
+
 			state.projects = [...projects].sort(
 				(first, second) => second.root.length - first.root.length,
 			);
@@ -46,6 +54,12 @@ export const createNativeOverlay = (
 				),
 			);
 			state.isStale = true;
+
+			// A session's config maps the modules it started with; a new module
+			// needs a new config, so the session must start again.
+			if (haveModulesChanged) {
+				closeAllSessions(state);
+			}
 		},
 
 		documentChanged: (file) => {
@@ -62,3 +76,11 @@ export const createNativeOverlay = (
 		},
 	};
 };
+
+/** Every project's module map, in a form that compares by value. */
+const modulesKey = (projects: ReadonlyArray<ProjectTypings>): string =>
+	JSON.stringify(
+		projects
+			.map(({ root, modules }) => [root, modules] as const)
+			.sort(([first], [second]) => first.localeCompare(second)),
+	);

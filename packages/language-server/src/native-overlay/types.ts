@@ -6,7 +6,7 @@ export type OverlayDiagnostic = {
 	readonly start: number;
 	readonly end: number;
 	readonly message: string;
-	readonly severity: "error" | "warning";
+	readonly severity: "error" | "warning" | "information" | "hint";
 };
 
 /** Where in an original Salesforce file a declaration comes from. */
@@ -74,6 +74,8 @@ export type OverlayState = {
 	readonly changedFiles: Set<string>;
 	/** Declarations changed since the last snapshot, so every file is stale. */
 	isStale: boolean;
+	/** Counts `closeAllSessions` calls, so that abandoned work can tell. */
+	generation: number;
 	/** Tail of the serialized query queue. */
 	queue: Promise<unknown>;
 	idleTimer?: ReturnType<typeof setTimeout>;

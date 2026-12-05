@@ -39,7 +39,7 @@ export const decorateLifecycle = (context: ServerContext): void => {
  */
 const decorateInitialize = ({ connection, state }: ServerContext) => {
 	connection.onInitialize((params): InitializeResult => {
-		const options: ServerOptions = params.initializationOptions ?? {};
+		const options = readServerOptions(params.initializationOptions);
 		state.options = options;
 		state.canWatchFiles =
 			params.capabilities.workspace?.didChangeWatchedFiles
@@ -133,6 +133,27 @@ const decorateFileSynchronization = ({
 		state.service?.documentClosed(file);
 		state.overlay?.documentChanged(file);
 	});
+};
+
+/**
+ * The client's options, keeping only values of the expected type: they come
+ * from any client, and a wrong type is treated as not set.
+ */
+const readServerOptions = (value: unknown): ServerOptions => {
+	if (typeof value !== "object" || value === null) {
+		return {};
+	}
+
+	const options = value as Record<string, unknown>;
+	const stringOption = (name: string) =>
+		typeof options[name] === "string" ? (options[name] as string) : undefined;
+
+	return {
+		workspaceRoot: stringOption("workspaceRoot"),
+		nativeTypeScript: stringOption("nativeTypeScript"),
+		scriptNavigation: options.scriptNavigation === true,
+		crossProjectApex: options.crossProjectApex === true,
+	};
 };
 
 /**

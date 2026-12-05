@@ -8,7 +8,8 @@ const CONFIG_FILE_NAMES = ["tsconfig.json", "jsconfig.json"];
 const STRING_OR_COMMENT_PATTERN =
 	/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
 
-const TRAILING_COMMA_PATTERN = /,(\s*[}\]])/g;
+/** Strings, which are kept, or a comma before a closing bracket, which goes. */
+const STRING_OR_TRAILING_COMMA_PATTERN = /("(?:\\.|[^"\\])*")|,(\s*[}\]])/g;
 
 type JsonObject = Record<string, unknown>;
 
@@ -45,7 +46,11 @@ export const parseJsonc = (text: string): JsonObject | undefined => {
 		STRING_OR_COMMENT_PATTERN,
 		(_, string: string | undefined) => string ?? "",
 	);
-	const json = withoutComments.replace(TRAILING_COMMA_PATTERN, "$1");
+	const json = withoutComments.replace(
+		STRING_OR_TRAILING_COMMA_PATTERN,
+		(_, string: string | undefined, closing: string | undefined) =>
+			string ?? closing ?? "",
+	);
 
 	let value: unknown;
 	try {
