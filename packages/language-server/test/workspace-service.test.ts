@@ -3,7 +3,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { ProjectTypings } from "@tatzeroko/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { WorkspaceService } from "../src/workspace-service";
+import {
+	createWorkspaceService,
+	type WorkspaceService,
+} from "../src/workspace";
 
 const CLASS = `public with sharing class Ctl implements Schedulable {
 	/**
@@ -43,7 +46,7 @@ describe("WorkspaceService", () => {
 		write("sfdx-project.json", '{"packageDirectories":[{"path":"app"}]}');
 		write("app/classes/Ctl.cls", CLASS);
 		write("app/lwc/btn/btn.js", "export const a = 1;");
-		service = new WorkspaceService({
+		service = createWorkspaceService({
 			roots: [root],
 			onTypings: (projects) => published.push(projects),
 		});
@@ -58,7 +61,8 @@ describe("WorkspaceService", () => {
 	it("publishes documented, typed declarations", () => {
 		const text = declaration("@salesforce/apex/Ctl.search");
 		expect(text).toContain("search: { (params: { query?: string | null })");
-		expect(text).toContain("Promise<_.SObjectRecord[]>");
+		// No metadata or describe file says `Contact` is an object here.
+		expect(text).toContain("Promise<any[]>");
 		expect(text).toContain("@param params.query - The search term.");
 		expect(project()?.modules["c/btn"]).toMatch(/lwc\/btn\/btn\.js$/);
 	});
@@ -105,7 +109,10 @@ describe("WorkspaceService", () => {
 			'{"packageDirectories":[{"path":"src","package":"other","versionNumber":"1.0.0.NEXT"}]}',
 		);
 		write("other/src/classes/Guess.cls", "public class Guess { Util u; }");
-		const again = new WorkspaceService({ roots: [root], onTypings: () => {} });
+		const again = createWorkspaceService({
+			roots: [root],
+			onTypings: () => {},
+		});
 		await again.initialize();
 		const util = at("base/src/classes/Util.cls");
 		const defined = (file: string) => {
@@ -140,7 +147,7 @@ describe("WorkspaceService", () => {
 			"<CustomLabels><labels><fullName>Hi</fullName></labels></CustomLabels>",
 		);
 		const states: boolean[] = [];
-		const again = new WorkspaceService({
+		const again = createWorkspaceService({
 			roots: [root],
 			onTypings: () => {},
 			onState: ({ indexing }) => states.push(indexing),

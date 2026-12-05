@@ -10,17 +10,20 @@ export function apiDeclaration(
 	// Only blanks and modifiers (`get`, `set`, `static`) between it and the name.
 	if (
 		decorator < 0 ||
-		!/^@api\s+(?:(?:get|set|static|async)\s+)*$/.test(
+		!/^@api\s+(?:(?:get|set|static|async)\s+)*(?:\*\s*)?$/.test(
 			script.slice(decorator, offset),
 		)
-	)
+	) {
 		return undefined;
+	}
+
 	const end = script.indexOf("\n", offset);
 	const declaration = script
 		.slice(decorator, end < 0 ? undefined : end)
 		.replace(/\s*\{.*$/, "")
 		.replace(/\s+/g, " ")
 		.trim();
+
 	const comment = /\/\*\*((?:[^*]|\*(?!\/))*)\*\/\s*$/.exec(
 		script.slice(0, decorator),
 	);
@@ -29,5 +32,6 @@ export function apiDeclaration(
 		.map((line) => line.replace(/^\s*\*?\s?/, "").trimEnd())
 		.join("\n")
 		.trim();
+
 	return documentation ? { declaration, documentation } : { declaration };
 }
