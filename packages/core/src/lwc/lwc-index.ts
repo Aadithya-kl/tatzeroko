@@ -71,11 +71,16 @@ export class LwcIndex {
 
 	/**
 	 * Component modules a project can import, with their script files. Its own
-	 * namespace's components are `c/name`; other namespaced projects' keep
-	 * their namespace, and components of unnamespaced siblings are left out.
+	 * namespace's components are `c/name`, from its own project and those it
+	 * declares a dependency on; other namespaced projects' keep their
+	 * namespace, and components of other unnamespaced projects are left out. The
+	 * project's own component outranks another; a module that two components
+	 * of the same rank provide is left out, as which one the org has is not
+	 * known.
 	 */
 	components(project: SalesforceProject): Map<string, string> {
 		const modules = new Map<string, string>();
+		const ambiguousModules = new Set<string>();
 		for (const file of [...this.files.keys()].sort()) {
 			const match = /\/lwc\/([^/]+)\/([^/]+)\.(js|ts)$/.exec(file);
 			if (!match || match[1] !== match[2]) {
@@ -91,13 +96,26 @@ export class LwcIndex {
 			if (!isSameNamespace && owner.namespace === "") {
 				continue;
 			}
+			// `c/name` of an unrelated project would pass for the project's own.
+			if (isSameNamespace && !this.model.reaches(project, file)) {
+				continue;
+			}
 			const module = `${isSameNamespace ? "c" : owner.namespace}/${match[1]}`;
-			// The project's own component outranks one from a sibling.
-			if (!modules.has(module) || owner === project) {
+			const existing = modules.get(module);
+			const isOwn = owner === project;
+			const isExistingOwn =
+				existing !== undefined && this.model.projectOf(existing) === project;
+			if (existing === undefined || (isOwn && !isExistingOwn)) {
 				modules.set(module, file);
+				ambiguousModules.delete(module);
+			} else if (isOwn === isExistingOwn) {
+				ambiguousModules.add(module);
 			}
 		}
 
+		for (const module of ambiguousModules) {
+			modules.delete(module);
+		}
 		return modules;
 	}
 

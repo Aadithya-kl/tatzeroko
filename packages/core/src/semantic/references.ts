@@ -79,12 +79,15 @@ export async function referencesAt(
 	}
 
 	const targets = new Set(symbols.map(keyOf));
-	const { relations, complete } = relationsOf(apex, symbols);
+	const { relations, complete: isFamilyComplete } = relationsOf(apex, symbols);
+	// Also incomplete when a file that may hold uses cannot be read.
+	let complete = isFamilyComplete;
 	const name = nameOf(symbol);
 	const platformTypes = outsideTypes(apex, symbols);
 	for (const candidate of apex.filesMentioning(name)) {
 		const source = candidate === file ? text : await readText(candidate);
 		if (source === undefined) {
+			complete = false;
 			continue;
 		}
 
@@ -517,6 +520,7 @@ async function namedReferences(
 			scanned.add(candidate);
 			const source = candidate === file ? text : await readText(candidate);
 			if (source === undefined) {
+				complete = false;
 				continue;
 			}
 
@@ -578,7 +582,7 @@ function lwcUses(
 			modulesByProject.set(
 				project,
 				new Set(
-					importableMethods(apex, project)
+					importableMethods(model, apex, project)
 						.filter(({ indexed: owner, method: member }) =>
 							keys.has(keyOf({ kind: "member", owner, member })),
 						)

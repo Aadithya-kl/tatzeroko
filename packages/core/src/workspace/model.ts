@@ -236,6 +236,28 @@ export class WorkspaceModel {
 	}
 
 	/**
+	 * Whether what a file declares belongs to a project, or reaches it along a
+	 * dependency that one of the project's package directories declares. For
+	 * answers made per project, such as its declarations, where the asking
+	 * package directory is not known.
+	 *
+	 * Callers apply it to declarations in the project's own namespace, empty
+	 * included, whose names would otherwise pass for the project's own. A name
+	 * written with another namespace says which package it means.
+	 */
+	reaches(project: SalesforceProject, file: string): boolean {
+		if (this.projectOf(file) === project) {
+			return true;
+		}
+
+		const target = this.unitOf(file);
+		return (
+			target !== undefined &&
+			project.units.some((unit) => this.visibility(unit, target) === "declared")
+		);
+	}
+
+	/**
 	 * How code in `from` sees code in `to`: `own` for the same unit, or for
 	 * unpackaged source of the same project; `declared` when `from` declares a
 	 * dependency on `to`; `undeclared` otherwise. A dependency matches `to` by

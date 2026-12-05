@@ -82,9 +82,10 @@ export class NamedIndex {
 
 	/**
 	 * What a name means where it is written. `c`, the project's own namespace
-	 * and no namespace all mean the project's namespace. Candidates of the same
-	 * project outrank those of other projects with that namespace; names are
-	 * matched without regard to case, as Salesforce does.
+	 * and no namespace all mean the project's namespace, where only the
+	 * project's own definitions and those of projects it declares a dependency
+	 * on count. The project's own outrank the others; names are matched
+	 * without regard to case, as Salesforce does.
 	 */
 	resolve(
 		kind: NamedKind,
@@ -108,6 +109,9 @@ export class NamedIndex {
 				definition.kind === kind &&
 				definition.name.toLowerCase() === wantedName &&
 				definition.project.namespace.toLowerCase() === wantedNamespace &&
+				// The own namespace's names, unprefixed, could be any project's.
+				(wantedNamespace !== ownNamespace ||
+					this.model.reaches(project, definition.file)) &&
 				// Protected labels stay inside their namespace.
 				!(definition.protected === true && wantedNamespace !== ownNamespace),
 		);
@@ -120,8 +124,9 @@ export class NamedIndex {
 
 	/**
 	 * Definitions a project can import, with the namespace it writes them in
-	 * (empty for its own). One per kind, namespace and name, preferring the
-	 * project's own; sorted by file and offset.
+	 * (empty for its own); in its own namespace, only its own and those of
+	 * projects it declares a dependency on. One per kind, namespace and name,
+	 * preferring the project's own; sorted by file and offset.
 	 */
 	visible(
 		project: SalesforceProject,
@@ -134,6 +139,10 @@ export class NamedIndex {
 		for (const definition of this.all()) {
 			const theirNamespace = definition.project.namespace.toLowerCase();
 			const isSameNamespace = theirNamespace === ownNamespace;
+			// The own namespace's names, unprefixed, could be any project's.
+			if (isSameNamespace && !this.model.reaches(project, definition.file)) {
+				continue;
+			}
 			// Another namespace is reachable only for packaged, unprotected names.
 			if (
 				!isSameNamespace &&

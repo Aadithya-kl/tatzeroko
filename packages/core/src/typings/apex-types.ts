@@ -2,6 +2,7 @@ import { type ApexMember, type ApexType, isAuraEnabled } from "../apex/facts";
 import type { Position } from "../apex/position";
 import type { ApexIndex, IndexedType } from "../index/apex-index";
 import { elementType } from "../index/infer";
+import { isSObjectName } from "../index/platform";
 import {
 	fieldTypeScript,
 	type SObjectIndex,
@@ -12,25 +13,26 @@ import {
 const RESERVED_SHAPE_NAMES = new Set(["SObjectRecord", "ApexWire"]);
 
 /** TypeScript for Apex's built-in types, by lower-case Apex name. */
-const PRIMITIVES: Record<string, string> = {
-	string: "string",
-	id: "string",
-	integer: "number",
-	long: "number",
-	double: "number",
-	decimal: "number",
-	boolean: "boolean",
-	date: "string",
-	datetime: "string",
-	time: "string",
-	blob: "string",
-	object: "any",
-	void: "void",
-	sobject: "_.SObjectRecord",
-};
+const PRIMITIVES = new Map([
+	["string", "string"],
+	["id", "string"],
+	["integer", "number"],
+	["long", "number"],
+	["double", "number"],
+	["decimal", "number"],
+	["boolean", "boolean"],
+	["date", "string"],
+	["datetime", "string"],
+	["time", "string"],
+	["blob", "string"],
+	["object", "any"],
+	["void", "void"],
+	["sobject", "_.SObjectRecord"],
+]);
 
 /**
- * Methods LWC can import: static, `@AuraEnabled` methods of top-level classes.
+ * Methods LWC can import: static, `@AuraEnabled` methods of top-level classes
+ * that are public or global, as Salesforce requires.
  */
 export const auraMethods = (type: ApexType): ApexMember[] =>
 	type.kind === "class" && type.outer === undefined
@@ -38,6 +40,8 @@ export const auraMethods = (type: ApexType): ApexMember[] =>
 				(member) =>
 					member.kind === "method" &&
 					member.modifiers.includes("static") &&
+					!member.modifiers.includes("private") &&
+					!member.modifiers.includes("protected") &&
 					isAuraEnabled(member),
 			)
 		: [];
@@ -84,12 +88,13 @@ export class ApexTypeMapper {
 
 	/**
 	 * TypeScript for an Apex type as written in `fromFile`. Maps are keyed by
-	 * string; a type that resolves to several declarations, or to none and is
-	 * not a plain name, is `any`.
+	 * string; a type that resolves to several declarations, only to classes of
+	 * projects the file's does not depend on, or to none and is neither an
+	 * object the metadata knows nor named like one, is `any`.
 	 */
 	map(apexType: string, fromFile: string): string {
 		const type = apexType.replace(/\s+/g, "");
-		const primitive = PRIMITIVES[type.toLowerCase()];
+		const primitive = PRIMITIVES.get(type.toLowerCase());
 		if (primitive) {
 			return primitive;
 		}
@@ -105,17 +110,23 @@ export class ApexTypeMapper {
 		}
 
 		const resolved = this.index.resolveType(type, fromFile);
-		if (resolved.length === 1) {
+		if (resolved.length === 1 && resolved[0].visibility !== "undeclared") {
 			return this.classShape(resolved[0]);
 		}
 
-		if (resolved.length > 1 || !/^\w+$/.test(type)) {
+		// An undeclared project's class is not this org's; it is not an object
+		// either, so nothing is known.
+		if (resolved.length > 0 || !/^\w+$/.test(type)) {
 			return "any";
 		}
 
+		// A name nothing declares may be a class, an enum, a platform type or an
+		// object without metadata here: only an SObject suffix tells which.
 		const object = this.sobjects.object(type, fromFile);
-		// An unknown plain name is almost always an SObject without metadata here.
-		return object ? this.objectShape(object, fromFile) : "_.SObjectRecord";
+		if (object) {
+			return this.objectShape(object, fromFile);
+		}
+		return isSObjectName(type) ? "_.SObjectRecord" : "any";
 	}
 
 	/**
@@ -254,7 +265,10 @@ export class ApexTypeMapper {
 			level = owner.type.superTypes
 				.map((superType) => this.index.resolveType(superType, owner.file))
 				.find(
-					(found) => found.length === 1 && found[0].type.kind === "class",
+					(found) =>
+						found.length === 1 &&
+						found[0].type.kind === "class" &&
+						found[0].visibility !== "undeclared",
 				)?.[0];
 		}
 
@@ -273,7 +287,7 @@ export class ApexTypeMapper {
 
 /** Objects are not expanded, or one would bring the whole schema with it. */
 function describedType(apexType: string): string {
-	const simple = PRIMITIVES[apexType.toLowerCase()];
+	const simple = PRIMITIVES.get(apexType.toLowerCase());
 	if (simple) {
 		return simple;
 	}

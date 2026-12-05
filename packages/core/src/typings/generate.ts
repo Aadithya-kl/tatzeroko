@@ -45,17 +45,21 @@ type Method = {
 
 /**
  * Apex methods a project's components can import, sorted by module. When
- * several declarations share a module, the project's own wins, then the first.
+ * several declarations share a module, the project's own wins; a module that
+ * two declarations of the same rank claim is left out, as which one the org
+ * would run is not known.
  */
 export function importableMethods(
+	model: WorkspaceModel,
 	index: ApexIndex,
 	project: SalesforceProject,
 ): Method[] {
 	const methodsByModule = new Map<string, Method>();
+	const ambiguousModules = new Set<string>();
 	for (const file of index.paths()) {
 		for (const indexed of index.typesIn(file)) {
 			for (const method of auraMethods(indexed.type)) {
-				const prefix = modulePrefix(project, indexed, method);
+				const prefix = modulePrefix(model, project, indexed, method);
 				if (prefix === undefined) {
 					continue;
 				}
@@ -63,29 +67,32 @@ export function importableMethods(
 				const module = `${APEX_MODULE}${prefix}${indexed.type.name}.${method.name}`;
 				const existing = methodsByModule.get(module);
 				const isOwn = indexed.unit?.project === project;
-				if (
-					!existing ||
-					(isOwn && existing.indexed.unit?.project !== project)
-				) {
+				const isExistingOwn = existing?.indexed.unit?.project === project;
+				if (!existing || (isOwn && !isExistingOwn)) {
 					methodsByModule.set(module, { module, indexed, method });
+					ambiguousModules.delete(module);
+				} else if (isOwn === isExistingOwn) {
+					ambiguousModules.add(module);
 				}
 			}
 		}
 	}
 
-	return [...methodsByModule.values()].sort((left, right) =>
-		left.module < right.module ? -1 : 1,
-	);
+	return [...methodsByModule.values()]
+		.filter(({ module }) => !ambiguousModules.has(module))
+		.sort((left, right) => (left.module < right.module ? -1 : 1));
 }
 
 /**
  * Module prefix under which a project sees a method, or undefined if it
- * cannot. Its own namespace needs none; another namespace's method needs the
+ * cannot. Its own namespace needs no prefix, and of another project only
+ * along a declared dependency; another namespace's method needs the
  * namespace, and both it and its class must be global.
  */
 function modulePrefix(
+	model: WorkspaceModel,
 	project: SalesforceProject,
-	{ unit, type }: IndexedType,
+	{ unit, type, file }: IndexedType,
 	method: ApexMember,
 ): string | undefined {
 	if (!unit) {
@@ -93,8 +100,12 @@ function modulePrefix(
 	}
 
 	const { namespace } = unit.project;
-	if (unit.project === project || namespace === project.namespace) {
+	if (unit.project === project) {
 		return "";
+	}
+	// Same namespace, so the same unprefixed name: only along a dependency.
+	if (namespace === project.namespace) {
+		return model.reaches(project, file) ? "" : undefined;
 	}
 
 	const isGlobal =
@@ -115,7 +126,7 @@ export function generateTypings(
 	const mapper = new ApexTypeMapper(input.index, input.sobjects);
 	const modules: Record<string, string> = {};
 	const files: Record<string, string> = {};
-	for (const method of importableMethods(input.index, project)) {
+	for (const method of importableMethods(input.model, input.index, project)) {
 		const file = `${virtualFolder}apex/${method.module.slice(APEX_MODULE.length)}.d.ts`;
 		modules[method.module] = file;
 		renderMethod(file, method, mapper, files);

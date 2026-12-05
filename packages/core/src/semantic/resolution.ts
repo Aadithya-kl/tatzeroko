@@ -281,12 +281,12 @@ function linkSymbols(
  * at the project's root.
  */
 export function moduleSymbols(
-	{ apex, lwc, sobjects, named }: WorkspaceIndexes,
+	{ model, apex, lwc, sobjects, named }: WorkspaceIndexes,
 	module: string,
 	project: SalesforceProject,
 ): SemanticSymbol[] {
 	if (module.startsWith(APEX_MODULE)) {
-		const found = importableMethods(apex, project).find(
+		const found = importableMethods(model, apex, project).find(
 			(item) => item.module.toLowerCase() === module.toLowerCase(),
 		);
 		return found

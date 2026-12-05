@@ -3,6 +3,7 @@ import { type Position, positionAt } from "../apex/position";
 import { SymbolPool } from "../apex/symbol-pool";
 import type { WorkspaceModel } from "../workspace/model";
 import { normalizePath } from "../workspace/paths";
+import { blankXmlComments } from "./named";
 
 /** A field from source metadata or from a describe file. */
 export type SObjectField = {
@@ -97,16 +98,17 @@ export class SObjectIndex {
 	 * Indexes an object, field or describe file, replacing what was known of
 	 * it. A field file without `<fullName>` is left out.
 	 */
-	update(path: string, xml: string) {
+	update(path: string, text: string) {
 		const file = normalizePath(path);
 		this.remove(file);
 
 		const describeMatch = DESCRIBE_FILE.exec(file);
 		if (describeMatch) {
-			this.updateDescribed(file, describeMatch[1], xml);
+			this.updateDescribed(file, describeMatch[1], text);
 			return;
 		}
 
+		const xml = blankXmlComments(text);
 		const match = FIELD_FILE.exec(file) ?? OBJECT_FILE.exec(file);
 		if (!match) {
 			return;
@@ -186,9 +188,11 @@ export class SObjectIndex {
 		const described = this.described.get(file);
 		if (described) {
 			this.described.delete(file);
-			this.describedBy.delete(
-				`${described.root}\0${described.name.toLowerCase()}`,
-			);
+			// Another describe file of the same object may have replaced it.
+			const key = `${described.root}\0${described.name.toLowerCase()}`;
+			if (this.describedBy.get(key) === file) {
+				this.describedBy.delete(key);
+			}
 			return true;
 		}
 
@@ -211,8 +215,10 @@ export class SObjectIndex {
 	/**
 	 * An object as code in `fromFile` can name it, or undefined if unknown.
 	 * Metadata of every project contributes, its names prefixed with the
-	 * namespace unless that is the asker's own; the asker's describe file
-	 * fills in fields that no metadata declares.
+	 * namespace unless that is the asker's own; in the asker's own namespace,
+	 * only its project and those it declares a dependency on count. The
+	 * asker's describe file fills in fields that no metadata declares, and the
+	 * types of fields whose metadata gives none.
 	 */
 	object(name: string, fromFile: string): SObjectView | undefined {
 		const from = this.model.projectOf(fromFile);
@@ -243,6 +249,11 @@ export class SObjectIndex {
 					if ((project?.namespace.toLowerCase() ?? "") !== namespace) {
 						continue;
 					}
+					// An unrelated project of the same namespace is another org: its
+					// fields would pass for the asker's own.
+					if (isOwnNamespace && from && !this.model.reaches(from, file)) {
+						continue;
+					}
 					const source = this.files.get(file);
 					if (!source) {
 						continue;
@@ -258,9 +269,19 @@ export class SObjectIndex {
 						objectFile ??= file;
 					}
 					if (source.field) {
+						const { referenceTo } = source.field;
+						// A lookup names a custom object of its own namespace unprefixed.
+						const isUnprefixedCustom =
+							prefix !== "" &&
+							referenceTo !== undefined &&
+							/__\w+$/.test(referenceTo) &&
+							!referenceTo.toLowerCase().startsWith(prefix);
 						fields.set(prefix + source.field.name.toLowerCase(), {
 							...source.field,
 							name: prefix + source.field.name,
+							...(isUnprefixedCustom
+								? { referenceTo: prefix + referenceTo }
+								: {}),
 						});
 					}
 				}
@@ -272,10 +293,14 @@ export class SObjectIndex {
 		);
 		if (described) {
 			displayName ??= described.name;
-			// Source metadata is nearer to the code than the last describe.
+			// Source metadata is nearer to the code than the last describe, but
+			// a retrieved standard field often has no type; the describe's stands.
 			for (const [key, field] of described.fields) {
-				if (!fields.has(key)) {
+				const declared = fields.get(key);
+				if (!declared) {
 					fields.set(key, field);
+				} else if (declared.type === "" && !declared.apexType) {
+					fields.set(key, { ...declared, apexType: field.apexType });
 				}
 			}
 		}
@@ -331,23 +356,19 @@ export class SObjectIndex {
 		const wanted = relationship.slice(0, -3).toLowerCase();
 		const target = object.toLowerCase();
 		const project = this.model.projectOf(fromFile);
-		const found = new Map<string, SObjectField>();
+		const found: { object: string; field: SObjectField }[] = [];
 		for (const { object: child, field } of this.files.values()) {
 			if (
 				field?.relationshipName?.toLowerCase() === wanted &&
 				field.referenceTo?.toLowerCase() === target &&
 				this.model.projectOf(field.file) === project
 			) {
-				found.set(child, field);
+				found.push({ object: child, field });
 			}
 		}
-		// Two lookups with the same relationship name cannot both be meant.
-		if (found.size !== 1) {
-			return undefined;
-		}
-
-		const [[child, field]] = found;
-		return { object: child, field };
+		// Two lookups with the same relationship name cannot both be meant,
+		// whether on two objects or on one.
+		return found.length === 1 ? found[0] : undefined;
 	}
 
 	/** `parent.Children__r`, from the child's lookup. */
@@ -382,9 +403,9 @@ export class SObjectIndex {
 	/**
 	 * Apex type of a field access, for chained resolution: a described field's
 	 * Apex type; for a `__r` field, its `referenceTo` or else `SObject`; or the
-	 * type its metadata type maps to (`String` when unknown). A name no field
-	 * has but a child relationship does gives `List<Child>`. Undefined for a
-	 * name neither has.
+	 * type its metadata type maps to. A name no field has but a child
+	 * relationship does gives `List<Child>`. Undefined for a name neither has,
+	 * and for a metadata type that is missing or not known here.
 	 */
 	fieldType(
 		object: string,
@@ -401,25 +422,46 @@ export class SObjectIndex {
 		if (field.toLowerCase().endsWith("__r")) {
 			return found.referenceTo ?? "SObject";
 		}
-		return APEX_TYPES[found.type.toLowerCase()] ?? "String";
+		return apexTypeOf(found.type);
 	}
 }
 
-/** Apex types of metadata field types that are not `String`, by lower-case type. */
-const APEX_TYPES: Record<string, string> = {
-	checkbox: "Boolean",
-	currency: "Decimal",
-	date: "Date",
-	datetime: "Datetime",
-	lookup: "Id",
-	masterdetail: "Id",
-	metadatarelationship: "Id",
-	number: "Decimal",
-	percent: "Decimal",
-	summary: "Decimal",
-	time: "Time",
-	location: "Location",
-	formula: "Object",
+/** Metadata field types whose values are text, by lower-case type. */
+const TEXT_FIELD_TYPES = new Set([
+	"text",
+	"textarea",
+	"longtextarea",
+	"html",
+	"email",
+	"phone",
+	"url",
+	"picklist",
+	"multiselectpicklist",
+	"encryptedtext",
+	"autonumber",
+]);
+
+/** Apex types of the other metadata field types, by lower-case type. */
+const APEX_TYPES = new Map([
+	["checkbox", "Boolean"],
+	["currency", "Decimal"],
+	["date", "Date"],
+	["datetime", "Datetime"],
+	["hierarchy", "Id"],
+	["lookup", "Id"],
+	["masterdetail", "Id"],
+	["metadatarelationship", "Id"],
+	["number", "Decimal"],
+	["percent", "Decimal"],
+	["summary", "Decimal"],
+	["time", "Time"],
+	["location", "Location"],
+]);
+
+/** The Apex type of a metadata field type; undefined when it is not known. */
+const apexTypeOf = (type: string): string | undefined => {
+	const lowerType = type.toLowerCase();
+	return TEXT_FIELD_TYPES.has(lowerType) ? "String" : APEX_TYPES.get(lowerType);
 };
 
 /** TypeScript type of a field in JSON sent to a component. */
@@ -435,6 +477,10 @@ export function fieldTypeScript(type: string): string {
 		case "location":
 			return "{ latitude: number; longitude: number }";
 		default:
-			return "string";
+			// Text, dates, times and IDs all arrive as strings in JSON.
+			return TEXT_FIELD_TYPES.has(type.toLowerCase()) ||
+				APEX_TYPES.has(type.toLowerCase())
+				? "string"
+				: "unknown";
 	}
 }
