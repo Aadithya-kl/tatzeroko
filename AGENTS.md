@@ -29,9 +29,14 @@ pnpm -C packages/<name> test    # one package
 Extension integration suites run only through
 `packages/tatzeroko-vscode/scripts/vscode-test.mjs` (`default`, `native`,
 `coexistence`), which isolates VS Code in a throw-away profile. Manual checks
-follow [docs/manual-testing.md](docs/manual-testing.md). There are no
-performance benchmarks; `experiments/accuracy.mjs` measures accuracy, not
-speed. Measure performance with reproducible commands on public projects.
+follow [docs/manual-testing.md](docs/manual-testing.md).
+
+`experiments/core-baseline.mjs` records what core answers on pinned public
+projects (`record`), compares two recordings record by record (`compare`) and
+times each phase (`time`). Use it for any core change meant to preserve
+behaviour; its header says how. `experiments/accuracy.mjs` measures accuracy,
+not speed. There are no other benchmarks; measure with reproducible commands
+on public projects.
 
 ## Project constraints
 
@@ -71,6 +76,26 @@ It still contains known debt. Do not copy these as approved patterns:
   can lose a change;
 - linear scans over virtual files (`native-overlay/source-map.ts`,
   `virtual-fs.ts`).
+
+`packages/core` is the reference for algorithmic code. Its indexes and symbol
+pool are classes, and its lexer is a function over typed arrays; their compact
+representations (typed arrays, interned strings, incremental per-file updates)
+are intentional, so keep them. `src/semantic/` shows a class that keeps its
+public contract while its questions live in modules of functions that read
+the indexes and keep no state.
+
+Build facts that affect refactoring in core:
+
+- Core compiles with `tsc` to CommonJS and is bundled into the server by
+  esbuild, so a function or constant imported from another module is a
+  property read at run time. Measure before moving a helper or constant a hot
+  loop uses into another module; sharing the lexer's punctuation constants
+  was measured 0.4–3.2% slower in resolution and reverted.
+- `tsc` does not delete outputs of moved or deleted modules, and
+  `require("./x")` prefers a stale `x.js` to `x/index.js`. Remove
+  `packages/core/dist` after moving modules.
+- Core is private. `src/index.ts` exports only what the language server, the
+  TypeScript plugin's tests and `experiments/` use.
 
 A new language-server feature usually needs its capability declared in `src/lifecycle.ts`, a `decorate*` handler beside its siblings, and consideration of routing in src/routing.ts. Preserve independent provider behavior and verify coexistence with Salesforce's extensions.
 

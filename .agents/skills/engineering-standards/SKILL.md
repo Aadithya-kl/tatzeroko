@@ -1,9 +1,9 @@
 ---
 name: engineering-standards
-description: Engineering standards for writing, refactoring and reviewing TypeScript code - function-oriented architecture, small composition roots, decorate*/create* conventions, explicit state, naming, JSDoc, evidence-driven performance, and a human-directed workflow for completing architectural prototypes. Use when adding or changing production code, restructuring modules, completing a human prototype, reviewing code for readability or maintainability, or planning a refactor. Not needed for documentation-only or configuration-only changes.
+description: Engineering standards for writing, refactoring and reviewing TypeScript code - function-oriented architecture, when a class is the clearer contract, small composition roots, decorate*/create* conventions, explicit state and async boundaries, naming, JSDoc grounded in behaviour, readable performance-sensitive code, evidence-driven performance, and a human-directed workflow for completing architectural prototypes. Use when adding or changing production code, restructuring modules, completing a human prototype, reviewing code for readability or maintainability, or planning a refactor. Not needed for documentation-only or configuration-only changes.
 license: Apache-2.0
 metadata:
-  version: "0.1"
+  version: "0.2"
 ---
 
 # Engineering standards
@@ -12,6 +12,12 @@ The goal is code that a careful human reviewer recognises as belonging to the
 codebase: small cohesive modules, explicit dependencies, readable control flow
 and documentation that explains intent. Correctness and existing behaviour come
 first; readability second; performance through evidence, never by guesswork.
+
+These are principles with sensible defaults, not lint rules. Formatters and
+linters enforce what they can; the rest needs judgement. Where a default would
+make a particular piece of code harder to read, or measurably slower, depart
+from it there and say why. "It might be faster" is not a reason; a
+measurement is.
 
 These standards are general. Project-specific constraints, commands and
 reference implementations live in the repository's `AGENTS.md`, which takes
@@ -37,9 +43,9 @@ approved patterns. Read one when its pattern is the one you are about to write.
 
 **Architecture**
 
-- Prefer ordinary functions, explicit arguments and composition to classes and
-  inheritance. Consume external classes naturally; do not wrap them to avoid
-  `new`.
+- Prefer functions, explicit arguments and composition; use a class when its
+  fields and methods are the contract. Never convert one form into the other
+  mechanically, and consume external classes naturally.
 - Keep entry points small. Startup and composition stay visible in one place.
 - `create*` builds something new. `decorate*` registers or extends capabilities
   on something that already exists, as a function or as a method of a cohesive
@@ -52,13 +58,20 @@ approved patterns. Read one when its pattern is the one you are about to write.
   sharing; then keep it in one place and document its owner, lifetime and why.
 - Separate stable dependencies (`options`) from mutable runtime state
   (`state`). Give a function the narrowest input it needs, not the whole
-  context by reflex.
-- Read mutable state when it is used, not when a handler is registered. Re-check relevant state after an `await` when concurrent changes could affect correctness.
+  context by reflex; pass `state` itself when it needs values that change
+  later.
+- Never hold replaceable state across a boundary where it can change: from
+  registration to use, or across an `await`. Reading it at the top of a
+  synchronous function is fine. After an `await`, re-check what concurrent
+  changes could have affected.
 - No functional ceremony either: no pipe/compose helpers, currying, point-free
   chains or monadic wrappers. Plain imperative code is fine when it reads
   better.
 - Organise modules around responsibilities. An abstraction must hide real
-  complexity, establish a useful boundary or remove demonstrated duplication.
+  complexity, establish a useful boundary or remove demonstrated duplication;
+  a helper that only renames or forwards earns nothing.
+- A package's entry point names what it exports. A private package exports
+  only what other packages use; its own tests import from modules.
 
 **Code**
 
@@ -67,11 +80,13 @@ unless the task is a code-quality pass over that package.
 
 - Names state intent: `sourceFile`, `remainingFiles`, `consecutiveFailures`,
   `shouldReturnNavigationResult`. Booleans read as yes/no questions (`is`,
-  `has`, `can`, `should`, and the like). Short names only in narrow,
-  conventional scopes.
-- Always brace conditional and loop bodies. Prefer early returns. Separate
-  guards, work and results with blank lines. No nested ternaries.
-- Name operational limits and defaults as constants; name other literals,
+  `has`, `can`, `should`, and the like), but a prefix does not repair a name
+  that says the wrong thing. Short names only in narrow, conventional scopes.
+- Always brace conditional and loop bodies. Prefer early returns. Separate the
+  stages of a longer function with blank lines. Avoid nested ternaries. In a
+  tight scanning loop, group by idea rather than spacing out every guard.
+- Name operational limits and defaults as constants, one per meaning: two
+  limits that happen to share a value get two names. Name other literals,
   such as patterns, when the name adds intent or removes duplication.
 - Types are explicit at module and API boundaries, inferred locally. No `any`,
   no assertions or non-null assertions without a reason, no suppressed type
@@ -86,6 +101,8 @@ unless the task is a code-quality pass over that package.
   contract, ordering, lifecycle or optimisation is not obvious.
 - Explain intent, constraints and why. Never restate the name, never narrate
   history, never promise more than the code guarantees.
+- Every claim must be true of the final code; check summaries of an
+  algorithm branch by branch.
 
 **Performance**
 
@@ -93,6 +110,8 @@ unless the task is a code-quality pass over that package.
   them.
 - Optimise only with evidence, on equivalent workloads, measured before and
   after. Keep optimisation out of structural refactors.
+- A structural change in a hot path can change the generated code. Measure it,
+  and accept or revert it on the measurement, not on expectation.
 
 ## Workflow
 

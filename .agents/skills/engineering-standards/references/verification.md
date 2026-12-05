@@ -30,6 +30,29 @@ exactly what was checked.
 - Check guarantees directly: if the code must never write to a workspace, list
   the workspace before and after.
 
+### A behavioural baseline
+
+For a refactor of code with many inputs and few tests per case, such as a
+parser, an index or a resolver, record what it answers and compare recordings.
+
+- Use real inputs, pinned to exact versions, plus small hand-made ones for
+  paths the real ones never reach.
+- Record answers per input, and compare record by record, so a difference
+  names the input that changed.
+- Prove the baseline can fail: record the same build twice and get identical
+  output, then make a small deliberate change and see it detected.
+- Check that the probes return real answers. A recording of empty results
+  agrees with everything.
+- Record what the result depends on: the runtime version, a hash of the build,
+  the input versions.
+
+### Build outputs
+
+Some compilers do not delete outputs of modules that were moved or deleted,
+and module resolution may still prefer them: `./name.js` before
+`./name/index.js`. After moving or deleting modules, clean the output
+folder before building, testing or measuring.
+
 ## Isolation
 
 - Run editor and integration tests only through isolated infrastructure: a
@@ -42,6 +65,8 @@ exactly what was checked.
 
 - List each check with its outcome: "22/22 tests pass", "lint clean",
   "build succeeds".
+- Take counts and timings from the tool's output. Do not add them up by hand
+  in a report; if a total matters, have the tool print it.
 - Say what was not run and why.
 - Separate verified behaviour ("the old and new transcripts are identical"),
   reported behaviour ("the docs say symlinks are supported") and assumptions.

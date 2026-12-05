@@ -54,6 +54,25 @@ export const createStatus = (state: WorkspaceState): ServiceStatus => { /* ... *
  */
 ```
 
+## Grounded in behaviour
+
+The most common documentation error in practice is not a missing comment but a
+confident one that is slightly wrong: a summary of an algorithm that misses a
+branch, a promise about where something is kept, a general statement with an
+exception the code makes.
+
+- Trace every claim to code. For a summary of an algorithm, find the branch
+  that makes each statement true. If one has none, the statement goes.
+- Prefer a short comment at the branch to a long summary above the function.
+  The branch comment moves with the code; the summary drifts.
+- State exceptions where they exist. "Paths may be in any form" is wrong if
+  one method takes them as given; name it.
+- After the last code change, reread every comment you wrote or moved against
+  the final code. Comments written early in a refactor describe the code as
+  it was then.
+
+[scanning-loop.ts](../examples/scanning-loop.ts) documents its loop this way.
+
 ## Inline comments
 
 Use them sparingly, to explain why: a workaround, a non-obvious ordering, a

@@ -7,8 +7,9 @@ traded for speed.
 
 - Find and understand the optimisations already present: bounded concurrency,
   staged loading, debouncing, change detection, incremental updates, lazy
-  start-up, idle clean-up. Preserve them through refactors and document them
-  where they live.
+  start-up, idle clean-up, compact representations such as typed arrays or
+  interned strings. Preserve them through refactors and document them where
+  they live.
 - State the suspected bottleneck as a hypothesis with a workload: "publishing
   declarations takes 300 ms per keystroke on project X".
 - Measure it. Distinguish wall-clock time, CPU, I/O, allocation and retained
@@ -43,6 +44,30 @@ that adds state or dependencies: those need the human's agreement.
 - Bound resources: concurrency, queue length, cache size, session lifetime.
 - Document an intentional optimisation in JSDoc at the place it lives, so it
   survives later refactors.
+
+## Structural changes in hot paths
+
+A refactor that is not meant to change performance can still change it.
+Moving a helper or a constant to another module, adding a function call per
+item or allocating a small object per lookup changes the code that runs,
+and what it costs depends on the build output: a module system may turn an
+imported constant into a property read, and a bundler may not inline it.
+
+- Know which paths are hot: per-character and per-token loops, per-file
+  indexing, per-request lookups across a workspace.
+- When a structural change touches one, measure it, old against new, on the
+  same workload. Do not accept it on the expectation that it is free, and do
+  not reject it on the expectation that it is not.
+- Alternate old and new runs and repeat them, so drift in the machine affects
+  both. Learn the noise band of the measurement first; a difference inside it
+  is no difference.
+- A consistent slowdown is weighed against what the change gains. Removing a
+  few duplicated lines does not pay for one; a clearer boundary in code that
+  runs once per request may.
+- Time each phase separately when the workload has phases, so a cost in one
+  is not hidden by noise in another.
+- Measure on an otherwise idle machine. Running reviews, test suites or other
+  measurements at the same time invalidates the result.
 
 ## Reporting
 

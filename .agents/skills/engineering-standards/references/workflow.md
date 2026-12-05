@@ -59,8 +59,25 @@ import cycle. Replacing the structure with your own design is not.
 2. Name the stages: inputs, guards, computation, result.
 3. Extract a helper only when it owns a rule or hides real complexity; keep
    straight-line code inline.
-4. Replace clipped names and nested ternaries; add braces and blank lines.
+4. Replace clipped names and nested ternaries that hurt reading; add braces,
+   and blank lines where they separate ideas.
 5. Re-run the same tests; behaviour must be identical.
+
+### Refactoring a package in stages
+
+A large refactor is easier to review and to undo as a sequence of stages, each
+with one purpose: a mechanical formatting pass, readability, then structural
+changes one at a time. For one that large, consider:
+
+- a behavioural baseline before the first stage (see
+  [verification](verification.md#preserving-behaviour)), compared after each
+  stage that changes executable code;
+- a patch or snapshot per stage, so each can be reviewed and reverted alone.
+- A proposed stage may turn out not to be worth it. Try it, measure it, and
+  if it does not pay, revert it and report why. A skipped stage with evidence
+  is a result.
+- An independent review is worth its cost at this size. Check its findings
+  against the code before acting on them: reviews can be wrong too.
 
 ## Scope
 
@@ -73,6 +90,10 @@ import cycle. Replacing the structure with your own design is not.
 - Do not keep expanding the task to address every discovery.
 
 ## Report and stop
+
+Before reporting, reread the comments and documentation you wrote or moved
+against the final code (see
+[documentation](documentation.md#grounded-in-behaviour)).
 
 Leave changes in the working tree for review and report concisely:
 

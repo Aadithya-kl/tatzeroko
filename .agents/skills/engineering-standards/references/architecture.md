@@ -4,6 +4,27 @@ Function-oriented, explicitly composed code with clearly owned state. The aim is
 that a reader can find where something starts, what it depends on and who may
 change its state, without tracing hidden wiring.
 
+## Functions or classes
+
+Neither is the goal; a clear contract and clearly owned state are.
+
+- **Functions and factories** suit code that coordinates: services that react
+  to a host, schedule work, read files and publish results. Their state is
+  private and their API is a small returned type (see
+  [Stateful services](#stateful-services)).
+- **Classes** suit code whose fields and methods are the contract: an index, a
+  pool, a lexer or another data structure with compact internal
+  representations, or an object consumers already construct with `new` and
+  hold. Keep them.
+- **A large class with a public contract** can keep it while its logic moves
+  into modules of functions that take only what they read. The class then
+  owns the state and the routing, and its methods delegate.
+- **Groups of functions without state** are modules, not classes with static
+  methods.
+- Never convert one form into the other mechanically. A conversion must make
+  ownership or dependencies clearer, and keep algorithms, representations and
+  caches as they are.
+
 ## Composition roots
 
 An entry point creates the few long-lived objects, hands them to the functions
@@ -30,6 +51,8 @@ that register behaviour, and starts. Nothing else.
   handlers short by moving conversions into named helpers.
 - A decorator may be a free function or a method of a cohesive service, when
   it needs state that the service owns.
+- A decorator that creates disposables hands them to the owner's disposal
+  list, such as an extension's subscriptions, rather than returning them.
 - Use neither prefix for ordinary computations (`resolveDocumentPosition`,
   `toLocations`, `findCompilerConfig`).
 
@@ -68,7 +91,9 @@ Both forms are in [stateful-service.ts](../examples/stateful-service.ts).
 - **Public type** first. Declare the service's API as a type and have the
   factory return it, so internals cannot leak by accident.
 - **Module functions** take the context, or only what they need: `state`, one
-  value, or a callback. See
+  value, or a callback. Pass the state object when the function needs values
+  that change later; pass plain values when it needs them only as they are
+  now. See
   [explicit-dependencies.ts](../examples/explicit-dependencies.ts). Reusable
   helpers receive their dependencies as arguments; functions that are part of
   one factory's implementation may use that closure's private state directly.
@@ -78,8 +103,11 @@ Both forms are in [stateful-service.ts](../examples/stateful-service.ts).
 - **Late values** (things created after registration) are read from state at
   use, never captured in a closure at registration.
 - **Await boundaries.** State read before an `await` may have changed after it.
-  Re-check it before acting on it, and snapshot and clear shared collections
-  before awaiting, not after.
+  Do not hold a value that can be replaced across an `await`; read it again,
+  or re-check it, before acting on it. Snapshot and clear shared collections
+  before awaiting, not after. Destructuring at the top of a synchronous
+  function is fine: nothing can change until it returns. Values fixed for the
+  owner's life may be captured anywhere.
 - **Document** who owns the state, which functions may mutate it, and any
   ordering requirement (for example "must run inside the task queue").
 
@@ -126,6 +154,11 @@ Split by responsibility and dependency direction, not by line count.
 - A folder for a subsystem with an `index.ts` that holds its factory and public
   type. Re-export only what consumers use; no barrel files that merely forward
   everything.
+- A cohesive file of a few hundred lines with two or three closely related
+  parts may stay one file. Split when the parts have different dependencies
+  or change for different reasons.
+- A shared types module is worth having when it breaks an import cycle, for
+  example between a class and the modules it delegates to.
 - Dependencies point one way: entry → composition → subsystem modules → shared
   types. If two modules import each other, the shared part belongs in a third,
   or one of them has the wrong responsibility.
@@ -133,6 +166,20 @@ Split by responsibility and dependency direction, not by line count.
   example the only code that touches an unstable external API).
 - Do not create symmetrical structures for their own sake. Two subsystems with
   similar responsibilities need not have identical files.
+
+## Package entry points
+
+A package's entry point is its contract with other packages, so it names each
+export (`export { a, b } from "./module"`) rather than re-exporting modules
+wholesale.
+
+- A private package exports only what something outside it uses. Find every
+  consumer, including scripts and other packages' tests, before removing a
+  name, and keep names that are part of an exported type's contract.
+- The package's own tests import internals from their modules. They do not
+  justify an export.
+- Do not group exports under comments when the formatter sorts them; the
+  comments drift away from what they describe.
 
 ## When an abstraction earns its place
 
@@ -145,6 +192,11 @@ Introduce one when it does at least one of:
 ```ts
 // Avoid: a wrapper that renames without adding anything.
 const getDocument = (documents: Documents, uri: string) => documents.get(uri);
+
+// Avoid: a builder for a value the type system already checks. Target is a
+// template-literal type, `${Kind}:${string}`, so a literal written where a
+// Target is expected is checked just the same; the builder only adds a call.
+const classTarget = (name: string): Target => `class:${name}`;
 
 // Prefer: a helper that owns a real rule the callers would otherwise repeat.
 /** Undefined unless the document is open and on disk. */
