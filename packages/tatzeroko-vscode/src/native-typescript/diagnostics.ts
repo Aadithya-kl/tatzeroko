@@ -17,6 +17,9 @@ type DiagnosticReport = { readonly items?: ReadonlyArray<Diagnostic> };
 /** "Cannot find module" in its variants. */
 const UNRESOLVED_MODULE_CODES = new Set([2307, 2792, 7016]);
 
+/** "Unused '@ts-expect-error' directive." */
+const UNUSED_DIRECTIVE_CODE = 2578;
+
 /** The protocol's `DiagnosticSeverity`, by the name the server reports. */
 const SEVERITY_BY_NAME: Readonly<Record<string, number>> = {
 	error: 1,
@@ -31,9 +34,10 @@ const ERROR_SEVERITY = 1;
  * modules Tatzeroko declares as unresolved, so in open documents their import
  * errors go. When the server answers for the same version of the document,
  * the diagnostics it finds with Tatzeroko's types that TypeScript 7 did not
- * report are added. TypeScript 7's own diagnostics are otherwise kept: a
- * missing type can hide an error, but cannot make one appear. An unchanged
- * report is returned as the same object.
+ * report are added, and it decides whether a `@ts-expect-error` is unused.
+ * TypeScript 7's own diagnostics are otherwise kept: a missing type can hide
+ * an error, and the unused directive is the one error it makes appear. An
+ * unchanged report is returned as the same object.
  */
 export const correctDiagnostics = async (
 	client: LanguageClient,
@@ -55,8 +59,18 @@ export const correctDiagnostics = async (
 		versionBefore !== undefined && documentVersion(uri) === versionBefore;
 
 	const reportedItems = report.items;
+	// Where TypeScript 7 sees `any`, the line under a `@ts-expect-error` has
+	// no error, so the directive looks unused; only the typed report can tell.
+	const typedKeys =
+		isSameVersion && typedItems ? new Set(typedItems.map(diagnosticKey)) : null;
 	const remainingItems = reportedItems.filter(
-		(item) => !isDeclaredModuleError(uri, item, projects),
+		(item) =>
+			!isDeclaredModuleError(uri, item, projects) &&
+			!(
+				typedKeys &&
+				Number(item.code) === UNUSED_DIRECTIVE_CODE &&
+				!typedKeys.has(diagnosticKey(item))
+			),
 	);
 	const items = isSameVersion
 		? [...remainingItems, ...missingItems(remainingItems, typedItems)]
