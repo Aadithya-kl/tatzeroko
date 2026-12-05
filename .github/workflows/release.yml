@@ -48,6 +48,10 @@ jobs:
       # ------------------------------------------------------------
       # Release orchestration (Changesets)
       # ------------------------------------------------------------
+      # npm publishes by trusted publishing: the npm CLI exchanges this job's
+      # OIDC token (`id-token: write`) for a short-lived publish token. Each
+      # package's trusted publisher on npmjs.com names this repository and
+      # `release.yml`; no npm token is used.
       - name: Create Release PR or Publish
         uses: changesets/action@v1
         with:
@@ -57,5 +61,4 @@ jobs:
           title: "chore(release): version packages"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: true
